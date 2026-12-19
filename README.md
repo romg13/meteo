@@ -1,7 +1,7 @@
 # Météo croisée
 
 PWA météo qui compare plusieurs modèles (Météo-France AROME et ARPEGE, ECMWF, DWD ICON,
-NOAA GFS, UK Met Office, MET Norway) et en tire un consensus avec un indice de fiabilité.
+NOAA GFS, UK Met Office, MET Norway) et en tire une moyenne avec un indice de fiabilité.
 
 - **Prévisions** : maintenant, 24 h et 7 jours, avec le détail par source.
 - **Pluie 1 h** : grille au quart d'heure par modèle et radar animé (RainViewer).

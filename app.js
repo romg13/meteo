@@ -1,5 +1,5 @@
 'use strict';
-/* Météo croisée — PWA qui compare plusieurs modèles météo et en tire un consensus.
+/* Météo croisée — PWA qui compare plusieurs modèles météo et en tire une moyenne.
    Sources (gratuites, sans clé) :
    - Open-Meteo : Météo-France AROME et ARPEGE, ECMWF, DWD ICON, NOAA GFS, UK Met Office
    - MET Norway (api.met.no)
@@ -425,7 +425,7 @@ function parseMarine(j) {
   });
   const nowT = Date.now() / 1000;
   const start = Math.max(0, hours.findIndex(h => h.t + 3600 > nowT));
-  return { offset: off, models, hours: hours.slice(start, start + 48), days };
+  return { offset: off, models, hours: hours.slice(start, start + 48), days, at: { lat: j.latitude, lon: j.longitude } };
 }
 const DOUGLAS = [[0.1, 'Mer ridée'], [0.5, 'Belle'], [1.25, 'Peu agitée'], [2.5, 'Agitée'], [4, 'Forte'], [6, 'Très forte'], [9, 'Grosse'], [14, 'Très grosse'], [Infinity, 'Énorme']];
 // Zones officielles du bulletin côte Météo-France (bande des 20 milles), d'après la position
@@ -571,7 +571,7 @@ function marineHTML(d, loc) {
       <td class="num">${p && ok(p.swell) ? nf1(p.swell) + ' m' : '–'}</td><td class="num">${p && ok(p.wper ?? p.sper) ? r0(p.wper ?? p.sper) + ' s' : '–'}</td>
       <td class="num">${p ? arrow(p.sdir ?? p.wdir) + ' ' + dirName(p.sdir ?? p.wdir) : '–'}</td></tr>`;
   }
-  html += `<tr class="cons"><td>Consensus</td><td class="num">${nf1(c.wave?.med)} m</td><td class="num">${c.swell ? nf1(c.swell.med) + ' m' : '–'}</td>
+  html += `<tr class="cons"><td>Moyenne</td><td class="num">${nf1(c.wave?.med)} m</td><td class="num">${c.swell ? nf1(c.swell.med) + ' m' : '–'}</td>
     <td class="num">${r0(c.wper?.med)} s</td><td class="num">${arrow(c.dir)} ${dirName(c.dir)}</td></tr></table>`;
   const h24 = m.hours.slice(0, 25);
   html += `<h2 style="margin-top:16px">Hauteur des vagues sur 24 h (m)</h2>` + chart({
@@ -669,34 +669,42 @@ function renderPrev(d) {
     </div>
   </div>`;
 
-  // Tableau comparatif
-  if (d.marine) html += marineHTML(d, curLoc());
-  html += `<h2>Les sources maintenant (${hh(c.t, off)})</h2><div class="card"><table class="src-table">
-    <tr><th>Source</th><th></th><th class="num">Temp.</th><th class="num">Pluie</th><th class="num">Vent / raf.</th></tr>`;
-  for (const s of SOURCES) {
-    const h = c.per[s.id];
-    if (!d.ids.includes(s.id)) { html += `<tr class="off"><td><span class="dot" style="background:${s.color}"></span>${s.name}</td><td colspan="4" class="small">indisponible ici</td></tr>`; continue; }
-    html += `<tr><td><span class="dot" style="background:${s.color}"></span>${s.name}</td><td>${h ? icon(h.kind, h.day, 'mini-ico') : ''}</td>
-      <td class="num">${h ? nf1(h.temp) + '°' : '–'}</td><td class="num">${h && ok(h.precip) ? nf1(h.precip) + ' mm' : '–'}</td>
-      <td class="num">${h ? `${r0(h.wind)} / ${r0(h.gust)} ${arrow(h.dir)}` : '–'}</td></tr>`;
-  }
-  html += `<tr class="cons"><td>Consensus</td><td>${icon(c.kind, c.day, 'mini-ico')}</td><td class="num">${nf1(c.temp?.med)}°</td>
-    <td class="num">${nf1(c.precip?.med)} mm</td><td class="num">${r0(c.wind?.med)} / ${r0(c.gust?.med)} ${arrow(c.dir)}</td></tr></table>
-    <p class="note" style="margin:10px 0 0">Consensus = médiane des sources. La fiabilité mesure l'accord entre elles (écart de température, de vent et désaccord sur la pluie).</p></div>`;
-
-  // 24 heures
   const h24 = d.hours.slice(0, 25);
+  const lbl = h24.map((h, i) => i % 3 === 0 ? hh(h.t, off) : '');
+
+  // Température 24 h
   html += `<h2>Prochaines 24 heures</h2><div class="card"><div class="hours">` + h24.map((h, i) => `
     <div class="hour"><div class="h">${i === 0 ? 'Maint.' : hh(h.t, off)}</div>${icon(h.kind, h.day)}
       <div class="t">${r0(h.temp?.med)}°</div><div class="p">${h.rainProb ? Math.round(h.rainProb * 100) + '%' : ''}</div>
       <div class="w">${arrow(h.dir, 10)} ${r0(h.wind?.med)}</div></div>`).join('') + `</div>`;
-  html += chart({
-    n: h24.length, unit: '°',
-    band: { lo: h24.map(h => h.temp?.min), hi: h24.map(h => h.temp?.max), color: 'rgba(90,162,255,.22)' },
-    series: [{ vals: h24.map(h => h.temp?.med), color: '#ffc857', width: 2.5 }],
-    labels: h24.map((h, i) => i % 3 === 0 ? hh(h.t, off) : ''),
-  });
-  html += `<div class="legend"><span><span class="dot" style="background:#ffc857"></span>Température médiane</span><span><span class="dot" style="background:rgba(90,162,255,.5)"></span>Écart entre sources (min–max)</span></div></div>`;
+  html += chart({ n: h24.length, unit: '°', series: [{ vals: h24.map(h => h.temp?.med), color: '#ffc857', width: 2.5 }], labels: lbl });
+  html += `<div class="legend"><span><span class="dot" style="background:#ffc857"></span>Température moyenne des sources</span></div></div>`;
+
+  // Pluie 24 h
+  const rmax = Math.max(1, ...h24.map(h => h.precip?.med || 0));
+  const totRain = h24.slice(1).reduce((t, h) => t + (h.precip?.med || 0), 0);
+  const rainyH = h24.filter(h => (h.rainProb || 0) >= 0.5).length;
+  html += `<h2>Pluie</h2><div class="card">
+    <div class="sum-line"><b>${totRain < 0.1 ? 'Pas de pluie attendue' : nf1(totRain) + ' mm'}</b> <span class="small">sur les 24 prochaines heures${rainyH ? ` · pluie probable pendant ${rainyH} h` : ''}</span></div>
+    <div class="rbars">` + h24.map((h, i) => {
+      const v = h.precip?.med || 0, pr = h.rainProb || 0;
+      return `<div class="rbar" title="${hh(h.t, off)} : ${nf1(v)} mm, ${Math.round(pr * 100)} % des sources"><i style="height:${v > 0 ? Math.max(6, v / rmax * 100) : 0}%;background:${rainColor(v)};opacity:${0.45 + pr * 0.55}"></i><span>${i % 3 === 0 ? hh(h.t, off) : ''}</span></div>`;
+    }).join('') + `</div>
+    <p class="small" style="margin:6px 0 0">Hauteur = quantité moyenne (mm/h) · couleur plus franche = plus de sources d'accord. Pour l'heure qui vient, voyez l'onglet <b>Pluie 1 h</b>.</p></div>`;
+
+  // Vent
+  const bf = beaufort(c.wind?.med ?? 0);
+  html += `<h2>Vent</h2><div class="card"><div class="wind-hero"><div>${compass(c.dir, c.wind?.med, c.gust?.med)}</div><div>
+    <div class="big">${r0(c.wind?.med)} <small>km/h</small></div>
+    <div style="margin:6px 0">Rafales <b>${r0(c.gust?.med)} km/h</b></div>
+    <div>Vient du <b>${dirName(c.dir)}</b> <span class="small">${deg(c.dir)}</span></div>
+    <div style="margin-top:8px"><span class="beaufort" style="background:${windColor(c.wind?.med)}">Force ${bf.n} · ${bf.label}</span></div></div></div>`;
+  html += chart({ n: h24.length, zero: true, h: 150,
+    series: [{ vals: h24.map(h => h.gust?.med), color: '#ffc857', width: 2, dash: '5 4' }, { vals: h24.map(h => h.wind?.med), color: '#ffffff', width: 3 }],
+    labels: lbl }) + `<div class="legend"><span><span class="dot" style="background:#fff"></span>Vent moyen</span><span><span class="dot" style="background:#ffc857"></span>Rafales</span></div>`;
+  html += `<div class="wind-strip" style="margin-top:12px">` + h24.map((h, i) => `<div class="wind-h"><div class="small">${i === 0 ? 'Maint.' : hh(h.t, off)}</div>
+    <div style="color:${windColor(h.wind?.med)}">${arrow(h.dir, 24)}</div><b>${r0(h.wind?.med)}</b><span class="small">${r0(h.gust?.med)}</span></div>`).join('') +
+    `</div><p class="small" style="margin:6px 0 0">Flèche = sens vers lequel souffle le vent · chiffre du bas = rafales (km/h)</p></div>`;
 
   // 7 jours
   const allT = d.days.flatMap(x => [x.tmin?.med, x.tmax?.med]).filter(ok);
@@ -714,13 +722,52 @@ function renderPrev(d) {
       <span class="dn">${dayName(x.key, i)}</span>${icon(x.kind, true, 'mini-ico" style="width:32px;height:32px')}
       <span class="dp">${x.rainProb ? Math.round(x.rainProb * 100) + '%<br>' + nf1(x.precip?.med) + ' mm' : ''}</span>
       <span class="range"><span>${r0(lo)}°</span><span class="bar">${bar}</span><span>${r0(hi)}°</span></span>
+      <span class="dw" title="Vent moyen / rafales, km/h">${arrow(x.dir, 11)} ${r0(x.wind?.med)}<br><b style="color:${windColor(x.gust?.med)}">${r0(x.gust?.med)}</b></span>
       <i class="dot ${confClass(x.conf)}" title="${confLabel(x.conf)}"></i></summary>
       <div class="det"><table class="src-table"><tr><th>Source</th><th></th><th class="num">Min / max</th><th class="num">Pluie</th><th class="num">Rafales</th></tr>${rows}</table>
       <p class="small" style="margin:8px 0 0">${confLabel(x.conf)} (${x.conf}%) · pluie ≥ 1 mm pour ${x.rainN}/${x.pl} sources</p></div></details>`;
-  }).join('') + `</div>`;
+  }).join('') + `<p class="small" style="margin:8px 0 0">Touchez un jour pour voir le détail par source. Colonne de droite : vent moyen et rafales (km/h).</p></div>`;
 
-  html += `<p class="note">Sources : Météo-France (AROME, ARPEGE), ECMWF, DWD ICON, NOAA GFS et UK Met Office via <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a>, et <a href="https://api.met.no" target="_blank" rel="noopener">MET Norway</a>. AROME (haute résolution, France) ne prévoit qu'à 2 jours. ${d.marine ? 'Mer : vagues Météo-France, ECMWF, NOAA et DWD, température de l\'eau Météo-France, via Open-Meteo Marine. ' : ''}Les icônes et pourcentages de pluie indiquent la part des modèles qui prévoient de la pluie.</p>`;
+  // Détail des sources, replié
+  html += `<details class="card srcdet"><summary>Détail des ${d.ids.length} sources maintenant (${hh(c.t, off)})</summary><table class="src-table" style="margin-top:10px">
+    <tr><th>Source</th><th></th><th class="num">Temp.</th><th class="num">Pluie</th><th class="num">Vent / raf.</th></tr>`;
+  for (const s of SOURCES) {
+    const h = c.per[s.id];
+    if (!d.ids.includes(s.id)) { html += `<tr class="off"><td><span class="dot" style="background:${s.color}"></span>${s.name}</td><td colspan="4" class="small">indisponible ici</td></tr>`; continue; }
+    html += `<tr><td><span class="dot" style="background:${s.color}"></span>${s.name}</td><td>${h ? icon(h.kind, h.day, 'mini-ico') : ''}</td>
+      <td class="num">${h ? nf1(h.temp) + '°' : '–'}</td><td class="num">${h && ok(h.precip) ? nf1(h.precip) + ' mm' : '–'}</td>
+      <td class="num">${h ? `${r0(h.wind)} / ${r0(h.gust)} ${arrow(h.dir)}` : '–'}</td></tr>`;
+  }
+  html += `<tr class="cons"><td>Moyenne</td><td>${icon(c.kind, c.day, 'mini-ico')}</td><td class="num">${nf1(c.temp?.med)}°</td>
+    <td class="num">${nf1(c.precip?.med)} mm</td><td class="num">${r0(c.wind?.med)} / ${r0(c.gust?.med)} ${arrow(c.dir)}</td></tr></table>`;
+  html += `<h3 class="sub">Température sur 24 h, toutes sources</h3>` + chart({
+    n: h24.length, unit: '°', band: { lo: h24.map(h => h.temp?.min), hi: h24.map(h => h.temp?.max), color: 'rgba(90,162,255,.22)' },
+    series: [...d.ids.map(id => ({ vals: h24.map(h => h.per[id]?.temp), color: srcName(id).color, width: 1.3, opacity: 0.8 })), { vals: h24.map(h => h.temp?.med), color: '#ffc857', width: 2.5 }],
+    labels: lbl });
+  html += `<h3 class="sub">Vent sur 24 h, toutes sources</h3>` + chart({
+    n: h24.length, zero: true, series: [...d.ids.map(id => ({ vals: h24.map(h => h.per[id]?.wind), color: srcName(id).color, width: 1.3, opacity: 0.8 })), { vals: h24.map(h => h.wind?.med), color: '#ffffff', width: 2.5 }],
+    labels: lbl }) + `<div class="legend">` + d.ids.map(id => `<span><span class="dot" style="background:${srcName(id).color}"></span>${srcName(id).name}</span>`).join('') + `</div>
+    <p class="note" style="margin:10px 0 0">Les valeurs affichées partout ailleurs sont la valeur médiane des sources (la « moyenne » qui écarte les extrêmes). La fiabilité mesure l'accord entre elles (écart de température, de vent et désaccord sur la pluie).</p></details>`;
+
+  html += `<p class="note">Sources : Météo-France (AROME, ARPEGE), ECMWF, DWD ICON, NOAA GFS et UK Met Office via <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a>, et <a href="https://api.met.no" target="_blank" rel="noopener">MET Norway</a>. AROME (haute résolution, France) ne prévoit qu'à 2 jours. Les pourcentages de pluie indiquent la part des modèles qui prévoient de la pluie.</p>`;
   el.innerHTML = html;
+}
+
+// ---------- Rendu : Mer ----------
+function renderMer(d) {
+  const el = $('#tab-mer');
+  if (!d) { el.innerHTML = '<div class="skeleton"></div><div class="skeleton"></div>'; return; }
+  if (!d.marine) {
+    el.innerHTML = `<div class="card empty">🏞️ Pas de mer ici : ce lieu est à l'intérieur des terres.<br><br>Choisissez une ville du bord de mer en haut, ou ajoutez-en une dans l'onglet <b>Villes</b>.</div>`;
+    return;
+  }
+  const l = curLoc(), at = d.marine.at;
+  let far = '';
+  if (l && at) {
+    const R = Math.PI / 180, km = 6371 * Math.acos(Math.min(1, Math.sin(l.lat * R) * Math.sin(at.lat * R) + Math.cos(l.lat * R) * Math.cos(at.lat * R) * Math.cos((l.lon - at.lon) * R)));
+    if (km > 8) far = `<div class="card small">📍 ${esc(l.name || 'Ce lieu')} n'est pas au bord de l'eau : données du point de mer le plus proche, à ${Math.round(km)} km${dirName ? ' vers le ' + dirName((Math.atan2(Math.sin((at.lon - l.lon) * R) * Math.cos(at.lat * R), Math.cos(l.lat * R) * Math.sin(at.lat * R) - Math.sin(l.lat * R) * Math.cos(at.lat * R) * Math.cos((at.lon - l.lon) * R)) / R + 360) % 360) : ''}.</div>`;
+  }
+  el.innerHTML = far + marineHTML(d, curLoc()) + `<p class="note">Vagues : Météo-France, ECMWF, NOAA et DWD ; température de l'eau : Météo-France, via <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo Marine</a>. Bulletin côtier et avis de grand frais : <a href="https://meteofrance.com" target="_blank" rel="noopener">Météo-France</a>.</p>`;
 }
 
 // ---------- Rendu : Pluie dans l'heure ----------
@@ -768,7 +815,7 @@ function renderPluie(nw, d) {
 
   const cols = `grid-template-columns: 96px repeat(${n}, 1fr)`;
   let grid = `<div class="rain-grid" style="${cols}"><div></div>` + T.map((t, i) => `<div class="tm">${i === 0 ? 'Maint.' : hm(t, off)}</div>`).join('');
-  grid += `<div class="lbl"><b>Consensus</b></div>` + cons.map(c => {
+  grid += `<div class="lbl"><b>Moyenne</b></div>` + cons.map(c => {
     const mmh = (c.st?.med || 0) * 4;
     const hpct = Math.min(100, mmh / 6 * 100);
     return `<div class="cons-cell" title="${nf1(mmh)} mm/h"><i style="height:${mmh >= 0.1 ? Math.max(12, hpct) : 0}%;background:${rainColor(Math.max(mmh, 0.11))}"></i><span>${c.n ? c.wet + '/' + c.n : ''}</span></div>`;
@@ -779,7 +826,7 @@ function renderPluie(nw, d) {
   }
   grid += '</div>';
   box.innerHTML = `<div class="card"><p class="rain-sum">${sum}</p><p class="small" style="margin:0 0 14px">${esc(sub)}</p>${grid}
-    <p class="note" style="margin:12px 0 0">Chaque case = 15 min. Le consensus indique combien de modèles prévoient de la pluie. ★ = modèle haute résolution natif au quart d'heure (France / Europe centrale), les autres sont interpolés.</p></div>`;
+    <p class="note" style="margin:12px 0 0">Chaque case = 15 min. La ligne Moyenne indique combien de modèles prévoient de la pluie. ★ = modèle haute résolution natif au quart d'heure (France / Europe centrale), les autres sont interpolés.</p></div>`;
   radarCenter();
 }
 
@@ -860,50 +907,6 @@ function compass(dir, speed, gust) {
     <circle cx="90" cy="90" r="30" fill="#22304f"/><text x="90" y="92" text-anchor="middle" fill="#e8eefc" font-size="22" font-weight="600">${r0(speed)}</text>
     <text x="90" y="106" text-anchor="middle" fill="#94a3c4" font-size="10">km/h</text></svg>`;
 }
-function renderVent(d) {
-  const el = $('#tab-vent');
-  if (!d) { el.innerHTML = '<div class="skeleton"></div><div class="skeleton"></div>'; return; }
-  const off = d.offset, c = d.hours[0];
-  const bf = beaufort(c.wind?.med ?? 0);
-  let html = `<div class="card wind-hero"><div>${compass(c.dir, c.wind?.med, c.gust?.med)}</div><div>
-    <div class="big">${r0(c.wind?.med)} <small>km/h</small></div>
-    <div style="margin:6px 0">Rafales <b>${r0(c.gust?.med)} km/h</b> <span class="small">(max ${r0(c.gust?.max)})</span></div>
-    <div>Vient du <b>${dirName(c.dir)}</b> <span class="small">${deg(c.dir)}</span></div>
-    <div style="margin-top:8px"><span class="beaufort" style="background:${windColor(c.wind?.med)}">Force ${bf.n} · ${bf.label}</span></div>
-    <div class="small" style="margin-top:8px">Écart entre sources : ${r0(c.wind?.min)}–${r0(c.wind?.max)} km/h</div></div></div>`;
-
-  html += `<h2>Les sources maintenant</h2><div class="card"><table class="src-table"><tr><th>Source</th><th class="num">Vent</th><th class="num">Rafales</th><th class="num">Direction</th></tr>`;
-  for (const s of SOURCES) {
-    const h = c.per[s.id];
-    if (!d.ids.includes(s.id)) continue;
-    html += `<tr><td><span class="dot" style="background:${s.color}"></span>${s.name}</td><td class="num">${h ? r0(h.wind) : '–'}</td>
-      <td class="num">${h && ok(h.gust) ? r0(h.gust) : '–'}</td><td class="num">${h ? `${arrow(h.dir)} ${dirName(h.dir)}` : '–'}</td></tr>`;
-  }
-  html += `<tr class="cons"><td>Consensus</td><td class="num">${r0(c.wind?.med)}</td><td class="num">${r0(c.gust?.med)}</td><td class="num">${arrow(c.dir)} ${dirName(c.dir)}</td></tr></table></div>`;
-
-  const h24 = d.hours.slice(0, 25);
-  html += `<h2>Vent sur 24 heures (km/h)</h2><div class="card">` + chart({
-    n: h24.length, zero: true, h: 190,
-    band: { lo: h24.map(h => h.wind?.med), hi: h24.map(h => h.gust?.med), color: 'rgba(255,200,87,.12)' },
-    series: [
-      ...d.ids.map(id => ({ vals: h24.map(h => h.per[id]?.wind), color: srcName(id).color, width: 1.4, opacity: 0.75 })),
-      { vals: h24.map(h => h.gust?.med), color: '#ffc857', width: 2, dash: '5 4' },
-      { vals: h24.map(h => h.wind?.med), color: '#ffffff', width: 3 },
-    ],
-    labels: h24.map((h, i) => i % 3 === 0 ? hh(h.t, off) : ''),
-  }) + `<div class="legend"><span><span class="dot" style="background:#fff"></span>Vent médian</span><span><span class="dot" style="background:#ffc857"></span>Rafales médianes</span>` +
-    d.ids.map(id => `<span><span class="dot" style="background:${srcName(id).color}"></span>${srcName(id).name}</span>`).join('') + `</div>`;
-  html += `<div class="wind-strip" style="margin-top:14px">` + h24.map((h, i) => `<div class="wind-h"><div class="small">${i === 0 ? 'Maint.' : hh(h.t, off)}</div>
-    <div style="color:${windColor(h.wind?.med)}">${arrow(h.dir, 26)}</div><b>${r0(h.wind?.med)}</b><span class="small">${r0(h.gust?.med)}</span></div>`).join('') +
-    `</div><p class="small" style="margin:6px 0 0">Flèche = sens vers lequel souffle le vent · chiffre du bas = rafales</p></div>`;
-
-  html += `<h2>7 jours</h2><div class="card"><table class="src-table"><tr><th>Jour</th><th class="num">Vent max</th><th class="num">Rafales max</th><th class="num">Direction</th></tr>` +
-    d.days.map((x, i) => `<tr><td>${dayName(x.key, i)}</td><td class="num">${r0(x.wind?.med)}</td>
-      <td class="num"><span class="beaufort" style="background:${windColor(x.gust?.med)}">${r0(x.gust?.med)}</span> <span class="small">(${r0(x.gust?.min)}–${r0(x.gust?.max)})</span></td>
-      <td class="num">${arrow(x.dir)} ${dirName(x.dir)}</td></tr>`).join('') + `</table></div>`;
-  el.innerHTML = html;
-}
-
 // ---------- Allergies (pollens) ----------
 /* Sources : indice pollen officiel Atmo France par commune (licence ODbL, J0 à J+2)
    et modèle européen Copernicus CAMS via Open-Meteo (concentrations horaires, 4 jours). */
@@ -1166,7 +1169,7 @@ async function refresh(force = false) {
   if (S.tab === 'villes') { renderVilles(); if (force) S.cities.forEach(c => loadData(c, true).then(() => S.tab === 'villes' && renderVilles()).catch(() => {})); }
   if (!l) {
     const msg = S.gpsError ? `<div class="card empty">📍 Position indisponible : ${esc(S.gpsError)}<br><br>Autorisez la localisation ou ajoutez une ville dans l'onglet <b>Villes</b>.</div>` : '<div class="skeleton"></div>';
-    ['#tab-prev', '#tab-vent', '#tab-allergies'].forEach(s => $(s).innerHTML = msg);
+    ['#tab-prev', '#tab-mer', '#tab-allergies'].forEach(s => $(s).innerHTML = msg);
     if (S.tab === 'pluie') $('#tab-pluie').innerHTML = msg;
     if (S.gpsError) setStatus('');
     return;
@@ -1174,7 +1177,7 @@ async function refresh(force = false) {
   const k = keyOf(l);
   const cached = S.data[k];
   if (S.tab === 'prev') renderPrev(cached);
-  if (S.tab === 'vent') renderVent(cached);
+  if (S.tab === 'mer') renderMer(cached);
   if (S.tab === 'pluie') renderPluie(S.now[k], cached);
   if (S.tab === 'villes') return;
   if (S.tab === 'allergies') return refreshAllergies(l, force);
@@ -1187,7 +1190,7 @@ async function refresh(force = false) {
     if (keyOf(curLoc()) !== k) return; // l'utilisateur a changé de lieu entre-temps
     statusFor(d);
     if (S.tab === 'prev') renderPrev(d);
-    if (S.tab === 'vent') renderVent(d);
+    if (S.tab === 'mer') renderMer(d);
     if (S.tab === 'pluie') renderPluie(nw, d);
     try { localStorage.setItem('last:' + k, JSON.stringify({ d, nw: S.now[k] || null })); } catch { /* quota */ }
   } catch (e) {

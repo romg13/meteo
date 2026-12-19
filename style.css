@@ -94,7 +94,7 @@ main { padding: 0 16px; max-width: 760px; margin: 0 auto; }
 /* Jours */
 .day { border-top: 1px solid var(--line); }
 .day:first-child { border-top: 0; }
-.day summary { list-style: none; display: grid; grid-template-columns: 62px 34px 52px 1fr 10px; gap: 8px; align-items: center; padding: 10px 0; cursor: pointer; }
+.day summary { list-style: none; display: grid; grid-template-columns: 62px 34px 48px 1fr 46px 10px; gap: 8px; align-items: center; padding: 10px 0; cursor: pointer; }
 .day summary::-webkit-details-marker { display: none; }
 .day .dn { font-weight: 600; }
 .day .dp { color: var(--rain); font-size: 12px; line-height: 1.2; }
@@ -218,3 +218,17 @@ main { padding: 0 16px; max-width: 760px; margin: 0 auto; }
 .pq:first-child { border-top: 0; }
 .pq .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pnote { margin: 4px 0 0 38px; color: var(--mut); }
+
+/* Prévisions : pluie, vent, détail replié */
+.sum-line { margin-bottom: 8px; }
+.rbars { display: flex; gap: 2px; align-items: flex-end; height: 90px; }
+.rbar { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; min-width: 0; }
+.rbar i { display: block; width: 100%; border-radius: 2px 2px 0 0; }
+.rbar span { font-size: 9px; color: var(--mut); height: 12px; line-height: 12px; white-space: nowrap; }
+.rbars { border-bottom: 1px solid var(--line); }
+.day .dw { font-size: 12px; color: var(--mut); text-align: right; line-height: 1.25; }
+.srcdet > summary { cursor: pointer; font-weight: 600; color: var(--acc); list-style: none; }
+.srcdet > summary::before { content: '▸ '; }
+.srcdet[open] > summary::before { content: '▾ '; }
+.srcdet > summary::-webkit-details-marker { display: none; }
+h3.sub { font-size: 13px; color: var(--mut); font-weight: 600; margin: 16px 0 6px; }
