@@ -39,7 +39,7 @@ page officielle. Le conseil de sortie est indicatif et ne remplace pas le bullet
 ## Mettre à jour l'appli
 
 À chaque modification de `app.js` ou `style.css`, augmentez le numéro de version (`?v=…`)
-dans `index.html` et dans `sw.js` (avec `VERSION`), sinon les navigateurs peuvent garder
+dans `index.html` et dans `sw.js` (avec `VERSION`), ainsi que `APP_VERSION` dans `app.js`, sinon les navigateurs peuvent garder
 l'ancienne version jusqu'à 10 minutes, ou mélanger l'ancienne et la nouvelle.
 
 ## Test en local

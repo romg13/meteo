@@ -1307,13 +1307,15 @@ async function refreshAllergies(l, force) {
   } finally { $('#refresh').classList.remove('spin'); }
 }
 
+const APP_VERSION = 15;
 // ---------- Rendu : Villes ----------
 let searchTimer = null;
 function renderVilles() {
   const el = $('#tab-villes');
   if (!$('#city-search', el)) {
     el.innerHTML = `<div class="search"><input id="city-search" type="search" placeholder="Ajouter une ville…" autocomplete="off"></div>
-      <div id="city-results" class="results"></div><h2>Mes villes</h2><div id="city-list"></div>`;
+      <div id="city-results" class="results"></div><h2>Mes villes</h2><div id="city-list"></div>
+      <p class="note" id="app-version" style="text-align:center;margin-top:24px">Météo croisée · version ${APP_VERSION}</p>`;
     $('#city-search').addEventListener('input', e => {
       clearTimeout(searchTimer);
       const q = e.target.value.trim();
@@ -1480,7 +1482,21 @@ document.addEventListener('visibilitychange', () => {
 });
 
 // Démarrage
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+/* Mises à jour : à chaque retour sur l'appli (iPhone : appli de l'écran d'accueil restée en mémoire),
+   on vérifie s'il existe une nouvelle version ; dès qu'elle prend la main, la page se recharge. */
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  const hadCtl = !!navigator.serviceWorker.controller;
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadCtl || reloading) return;
+    reloading = true; location.reload();
+  });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    const check = () => reg.update().catch(() => {});
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+    setInterval(check, 30 * 60 * 1000);
+  }).catch(() => {});
+}
 restoreLast();
 refresh();
 locate();

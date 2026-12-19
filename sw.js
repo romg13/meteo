@@ -1,6 +1,6 @@
 // Service worker : coquille de l'appli en cache, données météo réseau d'abord (repli sur le cache hors ligne)
-const VERSION = 'meteo-v14';
-const SHELL = ['./', 'index.html', 'style.css?v=14', 'app.js?v=14', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
+const VERSION = 'meteo-v15';
+const SHELL = ['./', 'index.html', 'style.css?v=15', 'app.js?v=15', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 const API = /open-meteo\.com|api\.met\.no|bigdatacloud|atmo-france\.org|geo\.api\.gouv\.fr|atmosud\.org/;
 const LIBS = /unpkg\.com/;
 
@@ -22,8 +22,21 @@ self.addEventListener('fetch', e => {
     }).catch(() => caches.match(req)));
     return;
   }
+  if (url.origin === location.origin && (req.mode === 'navigate' || /\/(index\.html)?$/.test(url.pathname))) {
+    // page d'accueil : réseau d'abord (pour recevoir les mises à jour), cache si hors ligne ou trop lent
+    e.respondWith(new Promise(resolve => {
+      let done = false;
+      const fallback = () => caches.match('index.html').then(h => h || caches.match('./'));
+      const tm = setTimeout(() => { if (!done) { done = true; fallback().then(h => resolve(h || fetch(req))); } }, 4000);
+      fetch(req, { cache: 'no-store' }).then(r => {
+        if (r.ok) { const cp = r.clone(); caches.open(VERSION).then(c => c.put('index.html', cp)); }
+        if (!done) { done = true; clearTimeout(tm); resolve(r); }
+      }).catch(() => { if (!done) { done = true; clearTimeout(tm); fallback().then(h => resolve(h || Response.error())); } });
+    }));
+    return;
+  }
   if (url.origin === location.origin || LIBS.test(url.hostname)) {
-    // cache puis mise à jour en arrière-plan
+    // fichiers versionnés (?v=…) et bibliothèques : cache d'abord, mise à jour en arrière-plan
     e.respondWith(caches.match(req).then(hit => {
       const net = fetch(req).then(r => {
         if (r.ok) { const cp = r.clone(); caches.open(VERSION).then(c => c.put(req, cp)); }
