@@ -217,3 +217,4 @@ main { padding: 0 16px; max-width: 760px; margin: 0 auto; }
 .pq { display: grid; grid-template-columns: 26px auto 1fr auto; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
 .pq:first-child { border-top: 0; }
 .pq .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pnote { margin: 4px 0 0 38px; color: var(--mut); }
