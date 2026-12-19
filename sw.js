@@ -1,7 +1,7 @@
 // Service worker : coquille de l'appli en cache, données météo réseau d'abord (repli sur le cache hors ligne)
-const VERSION = 'meteo-v4';
+const VERSION = 'meteo-v5';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
-const API = /open-meteo\.com|api\.met\.no|bigdatacloud|rainviewer\.com\/public/;
+const API = /open-meteo\.com|api\.met\.no|bigdatacloud|rainviewer\.com\/public|atmo-france\.org|geo\.api\.gouv\.fr/;
 const LIBS = /unpkg\.com/;
 
 self.addEventListener('install', e => {

@@ -904,6 +904,154 @@ function renderVent(d) {
   el.innerHTML = html;
 }
 
+// ---------- Allergies (pollens) ----------
+/* Sources : indice pollen officiel Atmo France par commune (licence ODbL, J0 à J+2)
+   et modèle européen Copernicus CAMS via Open-Meteo (concentrations horaires, 4 jours). */
+const TAXA = [
+  { k: 'aul', om: 'alder_pollen', name: 'Aulne', season: 'janvier à avril', emoji: '🌳' },
+  { k: 'boul', om: 'birch_pollen', name: 'Bouleau', season: 'mars à mai', emoji: '🌳' },
+  { k: 'oliv', om: 'olive_pollen', name: 'Olivier', season: 'avril à juin', emoji: '🫒' },
+  { k: 'gram', om: 'grass_pollen', name: 'Graminées', season: 'avril à septembre', emoji: '🌾' },
+  { k: 'arm', om: 'mugwort_pollen', name: 'Armoise', season: 'juillet à septembre', emoji: '🌿' },
+  { k: 'ambr', om: 'ragweed_pollen', name: 'Ambroisie', season: 'août à octobre', emoji: '🌿' },
+];
+// Échelle officielle de l'indice pollen (notice Atmo Data, avril 2025)
+const POL_LVL = [
+  { t: 'Indisponible', c: '#dddddd' }, { t: 'Très faible', c: '#50f0e6' }, { t: 'Faible', c: '#50ccaa' }, { t: 'Modéré', c: '#f0e641' },
+  { t: 'Élevé', c: '#ff5050' }, { t: 'Très élevé', c: '#960032' }, { t: 'Extrêmement élevé', c: '#872181' },
+];
+// Niveau indicatif à partir des concentrations CAMS (grains/m³), seuils génériques
+const camsLevel = v => v == null ? 0 : v < 1 ? 1 : v < 10 ? 2 : v < 30 ? 3 : v < 80 ? 4 : v < 200 ? 5 : 6;
+const ALL_TTL = 30 * 60 * 1000;
+S.allergy = {};
+
+async function loadAllergy(l, force = false) {
+  const k = keyOf(l);
+  const c = S.allergy[k];
+  if (!force && c && Date.now() - c.ts < ALL_TTL) return c;
+  const lat = l.lat.toFixed(4), lon = l.lon.toFixed(4);
+  const camsP = getJSON(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}` +
+    `&hourly=${TAXA.map(t => t.om).join(',')}&timezone=auto&timeformat=unixtime&forecast_days=4`);
+  const atmoP = (async () => {
+    const com = await getJSON(`https://geo.api.gouv.fr/communes?lat=${lat}&lon=${lon}&fields=nom,code&format=json`);
+    if (!com.length) return null; // hors de France
+    const today = new Date().toLocaleDateString('sv-SE');
+    const cql = encodeURIComponent(`code_zone='${com[0].code}' AND date_ech>='${today}'`);
+    const j = await getJSON(`https://data.atmo-france.org/geoserver/ind_pol/ows?service=WFS&version=2.0.0&request=GetFeature` +
+      `&typeNames=ind_pol:ind_pol&outputFormat=application/json&sortBy=date_ech&CQL_FILTER=${cql}`);
+    return { commune: com[0].nom, days: j.features.map(f => f.properties) };
+  })();
+  const [cams, atmo] = await Promise.allSettled([camsP, atmoP]);
+  let camsDays = null;
+  if (cams.status === 'fulfilled') {
+    const j = cams.value, off = j.utc_offset_seconds, g = new Map();
+    j.hourly.time.forEach((t, i) => {
+      const key = dayKey(t, off);
+      if (!g.has(key)) g.set(key, {});
+      const d = g.get(key);
+      for (const tx of TAXA) { const v = j.hourly[tx.om]?.[i]; if (ok(v)) d[tx.k] = Math.max(d[tx.k] ?? 0, v); }
+    });
+    camsDays = [...g].map(([key, v]) => ({ key, v })).filter(d => Object.keys(d.v).length);
+  }
+  const res = {
+    ts: Date.now(),
+    atmo: atmo.status === 'fulfilled' ? atmo.value : null,
+    atmoErr: atmo.status === 'rejected',
+    cams: camsDays,
+  };
+  S.allergy[k] = res;
+  return res;
+}
+
+const polChip = (lvl, small = false) => `<span class="pchip${small ? ' sm' : ''}" style="background:${POL_LVL[lvl].c};color:${lvl >= 5 ? '#fff' : '#0e1525'}">${POL_LVL[lvl].t}</span>`;
+
+function renderAllergies(a) {
+  const el = $('#tab-allergies');
+  if (!a) { el.innerHTML = '<div class="skeleton"></div><div class="skeleton"></div>'; return; }
+  const today = new Date().toLocaleDateString('sv-SE');
+  const rel = key => Math.round((Date.parse(key) - Date.parse(today)) / 864e5);
+  const ad = a.atmo?.days || [];
+  const a0 = ad.find(d => d.date_ech === today) || ad[0];
+  const cams = a.cams || [];
+  const c0 = cams.find(d => d.key === today) || cams[0];
+  let html = '';
+
+  // Résumé
+  if (a0) {
+    const lvl = a0.code_qual || 0;
+    const peak = a0.alerte || lvl >= 4;
+    html += `<div class="card hero-pol" style="border-left:6px solid ${POL_LVL[lvl].c}">
+      <div class="small">Indice pollen officiel aujourd'hui · ${esc(a.atmo.commune)}</div>
+      <div class="pol-big">${polChip(lvl)}</div>
+      ${peak ? '<div class="bull-sp">🤧 Pic pollinique : risque allergique élevé.</div>' : ''}
+      <div class="small">${lvl <= 1 ? 'Aucun pollen allergisant suivi n\'est significatif en ce moment.' : `Principal responsable : ${esc(TAXA.filter(t => (a0['code_' + t.k] || 0) === lvl).map(t => t.name).join(', '))}`}</div>
+      <div class="note" style="margin-top:6px">Source : ${esc(a0.source || 'Atmo')} · Atmo France, mis à jour le ${new Date(a0.date_maj).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</div>
+    </div>`;
+  } else {
+    html += `<div class="card"><div class="of-t">Indice officiel indisponible</div><div class="small">${a.atmoErr ? 'Le service Atmo France ne répond pas pour le moment.' : 'L\'indice pollen officiel Atmo ne couvre que la France métropolitaine et la Corse.'} Seul le modèle européen CAMS est affiché, à titre indicatif.</div></div>`;
+  }
+
+  // Liste des pollens, du plus élevé au plus faible
+  const rows = TAXA.map(t => {
+    const lv = a0 ? (a0['code_' + t.k] || 0) : null;
+    const cv = c0?.v[t.k] ?? null;
+    return { t, lv, cv, cl: camsLevel(cv), sort: (lv ?? camsLevel(cv)) * 1000 + (cv || 0) };
+  }).sort((x, y) => y.sort - x.sort);
+  const active = rows.filter(r => (r.lv ?? r.cl) >= 2 || (r.cv ?? 0) >= 1 || ad.some(d => (d['code_' + r.t.k] || 0) >= 2));
+  const quiet = rows.filter(r => !active.includes(r));
+  html += `<h2>Pollens présents</h2><div class="card">`;
+  if (!active.length) html += `<p class="small" style="margin:0">Aucun des 6 pollens suivis n'est présent en quantité notable ici, aujourd'hui comme dans les prochains jours.</p>`;
+  for (const r of active) {
+    const days = ad.map(d => `<div class="pday"><span class="small">${dayName(d.date_ech, rel(d.date_ech))}</span>${polChip(d['code_' + r.t.k] || 0, true)}</div>`).join('');
+    const camsBars = cams.map(d => {
+      const v = d.v[r.t.k] ?? 0, lvl = camsLevel(v);
+      return `<div class="cbar" title="${dayName(d.key, rel(d.key))} : ${nf1(v)} grains/m³"><i style="height:${Math.max(4, Math.min(100, lvl / 6 * 100))}%;background:${POL_LVL[lvl].c}"></i><span>${r0(v)}</span></div>`;
+    }).join('');
+    let agree = '';
+    if (r.lv != null && r.cv != null) {
+      const diff = Math.abs(r.lv - r.cl);
+      agree = diff <= 1 ? '<span class="small ok-t">✓ CAMS concorde</span>' : `<span class="small warn-t">≠ CAMS indique « ${POL_LVL[r.cl].t.toLowerCase()} »</span>`;
+    }
+    html += `<div class="prow">
+      <div class="pname"><span>${r.t.emoji}</span><div><b>${r.t.name}</b><div class="small">Saison : ${r.t.season}</div></div>
+        <div class="pnow">${r.lv != null ? polChip(r.lv) : polChip(r.cl) + '<div class="small">indicatif</div>'}</div></div>
+      <div class="pdetail">
+        ${ad.length ? `<div class="pdays">${days}</div>` : ''}
+        ${cams.length ? `<div class="pcams"><div class="small">CAMS, grains/m³ (max du jour, 4 jours)</div><div class="cbars">${camsBars}</div></div>` : ''}
+      </div>
+      ${agree}
+    </div>`;
+  }
+  html += `</div>`;
+  if (quiet.length) {
+    html += `<h2>${active.length ? 'Autres pollens' : 'Pollens suivis'} (très faible)</h2><div class="card">` + quiet.map(r =>
+      `<div class="pq"><span>${r.t.emoji}</span><b>${r.t.name}</b><span class="small">saison : ${r.t.season}</span>${polChip(r.lv ?? r.cl, true)}</div>`).join('') +
+      `${quiet.every(r => r.lv != null && r.cv != null) ? '<div class="small ok-t" style="margin:6px 0 0">✓ Atmo et CAMS concordent</div>' : ''}</div>`;
+  }
+
+  html += `<div class="card"><div class="of-t">Conseils en période de pollens élevés</div>
+    <p class="small">Aérez tôt le matin ou tard le soir, évitez le séchage du linge dehors et l'activité sportive en extérieur, rincez-vous les cheveux le soir, gardez les vitres fermées en voiture. Ces conseils ne remplacent pas l'avis d'un médecin.</p></div>
+    <p class="note">Indice officiel : <a href="https://www.atmo-france.org" target="_blank" rel="noopener">Atmo France</a> et les associations régionales (licence ODbL). Il couvre 6 pollens : aulne, bouleau, olivier, graminées, armoise et ambroisie. <b>Le cyprès, très allergisant en Provence de janvier à mars, n'est suivi par aucune de ces deux sources.</b>
+    Second avis : modèle européen <a href="https://atmosphere.copernicus.eu" target="_blank" rel="noopener">Copernicus CAMS</a> via Open-Meteo. Son niveau est indicatif (seuils génériques), et l'indice Atmo s'appuie en partie sur ce même modèle.</p>`;
+  el.innerHTML = html;
+}
+
+async function refreshAllergies(l, force) {
+  const k = keyOf(l);
+  renderAllergies(S.allergy[k]);
+  $('#refresh').classList.add('spin');
+  setStatus('Chargement des pollens…');
+  try {
+    const a = await loadAllergy(l, force);
+    if (keyOf(curLoc()) !== k || S.tab !== 'allergies') return;
+    renderAllergies(a);
+    const srcs = [a.atmo?.days?.length ? 'Atmo France' : null, a.cams?.length ? 'Copernicus CAMS' : null].filter(Boolean);
+    setStatus(`Mis à jour à ${new Date(a.ts).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })} · ${srcs.join(' + ') || 'aucune source'}`, !srcs.length);
+  } catch (e) {
+    setStatus('Impossible de charger les pollens (' + e.message + ')', true);
+  } finally { $('#refresh').classList.remove('spin'); }
+}
+
 // ---------- Rendu : Villes ----------
 let searchTimer = null;
 function renderVilles() {
@@ -954,7 +1102,7 @@ async function refresh(force = false) {
   if (S.tab === 'villes') { renderVilles(); if (force) S.cities.forEach(c => loadData(c, true).then(() => S.tab === 'villes' && renderVilles()).catch(() => {})); }
   if (!l) {
     const msg = S.gpsError ? `<div class="card empty">📍 Position indisponible : ${esc(S.gpsError)}<br><br>Autorisez la localisation ou ajoutez une ville dans l'onglet <b>Villes</b>.</div>` : '<div class="skeleton"></div>';
-    ['#tab-prev', '#tab-vent'].forEach(s => $(s).innerHTML = msg);
+    ['#tab-prev', '#tab-vent', '#tab-allergies'].forEach(s => $(s).innerHTML = msg);
     if (S.tab === 'pluie') $('#tab-pluie').innerHTML = msg;
     if (S.gpsError) setStatus('');
     return;
@@ -965,6 +1113,7 @@ async function refresh(force = false) {
   if (S.tab === 'vent') renderVent(cached);
   if (S.tab === 'pluie') renderPluie(S.now[k], cached);
   if (S.tab === 'villes') return;
+  if (S.tab === 'allergies') return refreshAllergies(l, force);
   $('#refresh').classList.add('spin');
   setStatus('Chargement des sources…');
   try {

@@ -155,7 +155,7 @@ main { padding: 0 16px; max-width: 760px; margin: 0 auto; }
 /* Barre d'onglets */
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
-  display: grid; grid-template-columns: repeat(4, 1fr);
+  display: grid; grid-template-columns: repeat(5, 1fr);
   background: rgba(14, 21, 37, .94); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
   border-top: 1px solid var(--line); padding-bottom: var(--safe-b);
 }
@@ -194,3 +194,26 @@ main { padding: 0 16px; max-width: 760px; margin: 0 auto; }
 .bull details { border-top: 1px solid var(--line); padding: 8px 0; }
 .bull summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var(--acc); }
 .bull-sp { margin: 8px 0; padding: 6px 10px; border-radius: 8px; background: rgba(255,159,67,.15); color: #ffb366; font-size: 13px; }
+
+/* Allergies */
+.pchip { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 650; white-space: nowrap; }
+.pchip.sm { font-size: 10px; padding: 2px 6px; }
+.pol-big { margin: 8px 0; }
+.pol-big .pchip { font-size: 22px; padding: 6px 18px; }
+.prow { border-top: 1px solid var(--line); padding: 12px 0; }
+.prow:first-child { border-top: 0; padding-top: 0; }
+.pname { display: grid; grid-template-columns: 28px 1fr auto; gap: 10px; align-items: center; }
+.pname > span { font-size: 22px; }
+.pnow { text-align: right; }
+.pdetail { display: flex; flex-wrap: wrap; gap: 14px; margin: 8px 0 4px 38px; }
+.pdays { display: flex; gap: 6px; }
+.pday { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.pcams .cbars { display: flex; gap: 4px; align-items: flex-end; height: 40px; margin-top: 3px; }
+.cbar { width: 26px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
+.cbar i { display: block; width: 100%; border-radius: 3px 3px 0 0; }
+.cbar span { font-size: 9px; color: var(--mut); }
+.ok-t { color: var(--ok); margin-left: 38px; }
+.warn-t { color: var(--mid); margin-left: 38px; }
+.pq { display: grid; grid-template-columns: 26px auto 1fr auto; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
+.pq:first-child { border-top: 0; }
+.pq .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
