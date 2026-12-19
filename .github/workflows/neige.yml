@@ -1,0 +1,34 @@
+name: Neige stations
+
+on:
+  schedule:
+    - cron: "23 4-19/3 * * *"   # toutes les 3 h en journée (heure UTC)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: neige
+  cancel-in-progress: false
+
+jobs:
+  relais:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Récupérer la neige
+        run: python3 relais/neige.py neige.json
+      - name: Publier si changement
+        run: |
+          if git diff --quiet -- neige.json && git ls-files --error-unmatch neige.json >/dev/null 2>&1; then
+            echo "Aucun changement"; exit 0
+          fi
+          git config user.name "relais-neige"
+          git config user.email "relais-neige@users.noreply.github.com"
+          git add neige.json
+          git commit -m "Neige $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push
