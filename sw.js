@@ -1,6 +1,6 @@
 // Service worker : coquille de l'appli en cache, données météo réseau d'abord (repli sur le cache hors ligne)
-const VERSION = 'meteo-v15';
-const SHELL = ['./', 'index.html', 'style.css?v=15', 'app.js?v=15', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
+const VERSION = 'meteo-v16';
+const SHELL = ['./', 'index.html', 'style.css?v=16', 'app.js?v=16', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 const API = /open-meteo\.com|api\.met\.no|bigdatacloud|atmo-france\.org|geo\.api\.gouv\.fr|atmosud\.org/;
 const LIBS = /unpkg\.com/;
 

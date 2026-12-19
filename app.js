@@ -769,7 +769,8 @@ function renderPrev(d) {
     labels: lbl }) + `<div class="legend">` + d.ids.map(id => `<span><span class="dot" style="background:${srcName(id).color}"></span>${srcName(id).name}</span>`).join('') + `</div>
     <p class="note" style="margin:10px 0 0">Les valeurs affichées partout ailleurs sont la valeur médiane des sources (la « moyenne » qui écarte les extrêmes). La fiabilité mesure l'accord entre elles (écart de température, de vent et désaccord sur la pluie).</p></details>`;
 
-  html += `<p class="note">Sources : Météo-France (AROME, ARPEGE), ECMWF, DWD ICON, NOAA GFS et UK Met Office via <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a>, et <a href="https://api.met.no" target="_blank" rel="noopener">MET Norway</a>. AROME (haute résolution, France) ne prévoit qu'à 2 jours. Les pourcentages de pluie indiquent la part des modèles qui prévoient de la pluie.</p>`;
+  html += `<p class="note">Sources : Météo-France (AROME, ARPEGE), ECMWF, DWD ICON, NOAA GFS et UK Met Office via <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a>, et <a href="https://api.met.no" target="_blank" rel="noopener">MET Norway</a>. AROME (haute résolution, France) ne prévoit qu'à 2 jours. Les pourcentages de pluie indiquent la part des modèles qui prévoient de la pluie.</p>
+    <p class="note app-ver">Météo croisée · version ${APP_VERSION}</p>`;
   el.innerHTML = html;
 }
 
@@ -1307,7 +1308,7 @@ async function refreshAllergies(l, force) {
   } finally { $('#refresh').classList.remove('spin'); }
 }
 
-const APP_VERSION = 15;
+const APP_VERSION = 16;
 // ---------- Rendu : Villes ----------
 let searchTimer = null;
 function renderVilles() {
@@ -1315,7 +1316,7 @@ function renderVilles() {
   if (!$('#city-search', el)) {
     el.innerHTML = `<div class="search"><input id="city-search" type="search" placeholder="Ajouter une ville…" autocomplete="off"></div>
       <div id="city-results" class="results"></div><h2>Mes villes</h2><div id="city-list"></div>
-      <p class="note" id="app-version" style="text-align:center;margin-top:24px">Météo croisée · version ${APP_VERSION}</p>`;
+      <p class="note app-ver" id="app-version">Météo croisée · version ${APP_VERSION}</p>`;
     $('#city-search').addEventListener('input', e => {
       clearTimeout(searchTimer);
       const q = e.target.value.trim();
