@@ -535,6 +535,29 @@ function dayFlag(md, wd, wins, off) {
   }), d0, d0 + 11 * 3600, wins);
 }
 
+function weekHTML(d, wins) {
+  const m = d.marine, off = m.offset;
+  const wdays = new Map(d.days.map(x => [x.key, x]));
+  const nMod = m.models.length;
+  const cells = m.days.map((x, i) => {
+    if (!x.wave) return '';
+    const wd = wdays.get(x.key);
+    const fl = dayFlag(x, wd, wins, off);
+    const F = FLAGS[fl.lvl];
+    const n = x.wave.n, weak = i >= 3 || n < Math.min(2, nMod);
+    return `<div class="wk${weak ? ' weak' : ''}" title="${F.t}${fl.why.length ? ' — ' + esc(fl.why.join(', ')) : ''}">
+      <div class="wk-d">${dayName(x.key, i)}</div>
+      <div class="wk-f">${flagSvg(fl.lvl, 26)}</div>
+      <div class="wk-t" style="color:${F.c}">${F.t.replace('Sortie ', '').replace('fortement déconseillée', 'à éviter')}</div>
+      <div class="wk-v">🌊 ${nf1(x.waveDay?.med ?? x.wave.med)} m</div>
+      <div class="wk-v">💨 ${wd?.gust ? r0(wd.gust.med) : '–'} km/h</div>
+      <div class="wk-r">${weak ? 'fiabilité réduite' : n + ' modèles'}</div>
+    </div>`;
+  }).join('');
+  return `<h2>Avis pour la semaine</h2><div class="card"><div class="week">${cells}</div>
+    <p class="small" style="margin:8px 0 0">Drapeau du jour : vagues de 8 h à 19 h, vent et rafales de la journée (rafales = valeur moyenne des sources). Les avis de grand frais officiels en cours sont pris en compte.</p>
+    <p class="note" style="margin:6px 0 0">À partir du 4<sup>e</sup> jour, moins de modèles de vagues sont disponibles et le bulletin officiel s'arrête : prenez ces avis comme une tendance, et revérifiez la veille de sortir.</p></div>`;
+}
 function marineHTML(d, loc) {
   const m = d.marine, off = m.offset, c = m.hours[0];
   const zone = loc ? mfZone(loc.lat, loc.lon) : null;
@@ -552,6 +575,7 @@ function marineHTML(d, loc) {
     }).join('') + `</div>
     <p class="note" style="margin:8px 0 0">Indicatif, pour une petite embarcation de plaisance. Ne remplace pas le bulletin météo marine officiel.</p>
   </div>
+  ${weekHTML(d, wins)}
   <a class="card official" href="${zone ? zone.url : 'https://meteofrance.com/meteo-marine'}" target="_blank" rel="noopener">
     <div class="of-ico">📻</div>
     <div><div class="of-t">Bulletin officiel Météo-France</div>
@@ -564,7 +588,8 @@ function marineHTML(d, loc) {
       <div class="stat"><span>Houle</span><b>${c.swell ? nf1(c.swell.med) + ' m' : '–'}</b><span>${r0(c.sper?.med)} s · ${arrow(c.dir, 11)} ${dirName(c.dir)}</span></div>
       <div class="stat"><span>Eau</span><b>${ok(c.sst) ? nf1(c.sst) + ' °C' : '–'}</b><span>Météo-France</span></div>
     </div>
-    <table class="src-table" style="margin-top:12px"><tr><th>Modèle</th><th class="num">Vagues</th><th class="num">Houle</th><th class="num">Période</th><th class="num">Dir.</th></tr>`;
+    <details class="srcdet" style="margin-top:12px"><summary>Détail des ${m.models.length} modèles de vagues</summary>
+    <table class="src-table" style="margin-top:10px"><tr><th>Modèle</th><th class="num">Vagues</th><th class="num">Houle</th><th class="num">Période</th><th class="num">Dir.</th></tr>`;
   for (const md of m.models) {
     const p = c.per[md.id];
     html += `<tr><td><span class="dot" style="background:${md.color}"></span>${md.name}</td><td class="num">${p ? nf1(p.wave) + ' m' : '–'}</td>
@@ -574,7 +599,7 @@ function marineHTML(d, loc) {
   html += `<tr class="cons"><td>Moyenne</td><td class="num">${nf1(c.wave?.med)} m</td><td class="num">${c.swell ? nf1(c.swell.med) + ' m' : '–'}</td>
     <td class="num">${r0(c.wper?.med)} s</td><td class="num">${arrow(c.dir)} ${dirName(c.dir)}</td></tr></table>`;
   const h24 = m.hours.slice(0, 25);
-  html += `<h2 style="margin-top:16px">Hauteur des vagues sur 24 h (m)</h2>` + chart({
+  html += `<h3 class="sub">Hauteur des vagues sur 24 h (m)</h3>` + chart({
     n: h24.length, zero: true, h: 160,
     band: { lo: h24.map(h => h.wave?.min), hi: h24.map(h => h.wave?.max), color: 'rgba(74,168,255,.18)' },
     series: [
@@ -584,16 +609,7 @@ function marineHTML(d, loc) {
     ],
     labels: h24.map((h, i) => i % 3 === 0 ? hh(h.t, off) : ''),
   }) + `<div class="legend"><span><span class="dot" style="background:#fff"></span>Vagues (médiane)</span><span><span class="dot" style="background:#22d3ee"></span>Houle</span>` +
-    m.models.map(md => `<span><span class="dot" style="background:${md.color}"></span>${md.name}</span>`).join('') + `</div></div>`;
-  const wdays = new Map(d.days.map(x => [x.key, x]));
-  html += `<div class="card"><table class="src-table"><tr><th>Jour</th><th></th><th class="num">Vagues max</th><th class="num">Houle</th><th class="num">Eau</th></tr>` +
-    m.days.map((x, i) => {
-      if (!x.wave) return '';
-      const fl = dayFlag(x, wdays.get(x.key), wins, off);
-      return `<tr title="${FLAGS[fl.lvl].t}${fl.why.length ? ' — ' + esc(fl.why.join(', ')) : ''}"><td>${dayName(x.key, i)}</td><td>${flagSvg(fl.lvl, 18)}</td>
-        <td class="num">${nf1(x.wave.med)} m <span class="small">(${nf1(x.wave.min)}–${nf1(x.wave.max)})</span></td>
-        <td class="num">${x.swell ? nf1(x.swell.med) + ' m' : '–'}</td><td class="num">${x.sst ? nf1(x.sst.med) + '°' : '–'}</td></tr>`;
-    }).join('') + `</table><p class="small" style="margin:8px 0 0">Drapeau du jour : conditions de 8 h à 19 h (vagues) et vent/rafales max de la journée.</p></div>`;
+    m.models.map(md => `<span><span class="dot" style="background:${md.color}"></span>${md.name}</span>`).join('') + `</div></details></div>`;
   return html;
 }
 

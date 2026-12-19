@@ -1,6 +1,6 @@
 // Service worker : coquille de l'appli en cache, données météo réseau d'abord (repli sur le cache hors ligne)
-const VERSION = 'meteo-v8';
-const SHELL = ['./', 'index.html', 'style.css?v=8', 'app.js?v=8', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
+const VERSION = 'meteo-v9';
+const SHELL = ['./', 'index.html', 'style.css?v=9', 'app.js?v=9', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 const API = /open-meteo\.com|api\.met\.no|bigdatacloud|rainviewer\.com\/public|atmo-france\.org|geo\.api\.gouv\.fr|atmosud\.org/;
 const LIBS = /unpkg\.com/;
 
