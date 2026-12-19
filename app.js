@@ -1312,8 +1312,12 @@ async function refreshAllergies(l, force) {
 const NEIGE_URL = 'neige.json'; // publié par le relais (relais/neige.py)
 const NEIGE_TTL = 30 * 60 * 1000;
 const NREG = { 'alpes-nord': 'Alpes du Nord', 'alpes-sud': 'Alpes du Sud', pyrenees: 'Pyrénées' };
+const NSEG = { best: '★ Près de moi', 'alpes-nord': 'Alpes Nord', 'alpes-sud': 'Alpes Sud', pyrenees: 'Pyrénées' };
 const RISK = ['', ['Faible', '#c8e64b'], ['Limité', '#ffe14d'], ['Marqué', '#ff9f43'], ['Fort', '#ff4d4d'], ['Très fort', '#b5174a']];
-S.nreg = localStorage.getItem('nreg') || 'alpes-nord';
+S.nreg = localStorage.getItem('nreg') || 'best';
+S.nfrom = JSON.parse(localStorage.getItem('nfrom') || 'null'); // ville de départ choisie (sinon position GPS)
+S.nrad = +(localStorage.getItem('nrad') || 250);
+S.nday = 0;
 S.neige = null; S.nfc = {};
 
 async function loadNeige(force) {
@@ -1421,7 +1425,7 @@ function stationHTML(s0, m, fc) {
   }).join('');
   const notes = (fc || []).map((d, i) => [i, liftOutlook(s, d)]).filter(([, o]) => o.c === 'bad' || o.c === 'mid');
   const upd = s.updated ? new Date(s.updated) : null;
-  return `<div class="card nst">
+  return `<div class="card nst" id="st-${esc(s.id)}">
     <div class="nst-h"><div><b>${esc(s.name)}</b><div class="small">${alt(s.base)} – ${alt(s.top)}</div></div><span class="nstate ${sc}">${st}</span></div>
     <div class="nsnow"><div><span>Bas des pistes</span><b>${sb}</b></div><div><span>Haut des pistes</span><b>${stp}</b></div>${fresh}</div>
     ${lt ? `<div class="nlift"><span>Remontées ${ok(lo) ? lo : '?'} / ${lt}</span><div class="nbar"><i style="width:${pct ?? 0}%"></i></div>${s.runs?.[1] ? `<span class="small">pistes ${s.runs[0] ?? '?'} / ${s.runs[1]}</span>` : ''}</div>` : ''}
@@ -1432,9 +1436,10 @@ function stationHTML(s0, m, fc) {
 }
 function renderNeige() {
   const el = $('#tab-neige');
-  const seg = `<div class="nseg">${Object.entries(NREG).map(([k, v]) => `<button data-nreg="${k}" class="${k === S.nreg ? 'active' : ''}">${v}</button>`).join('')}</div>`;
+  const seg = `<div class="nseg">${Object.entries(NSEG).map(([k, v]) => `<button data-nreg="${k}" class="${k === S.nreg ? 'active' : ''}">${v}</button>`).join('')}</div>`;
   const N = S.neige?.data;
   if (!N) { el.innerHTML = seg + '<div class="skeleton"></div>'; return; }
+  if (S.nreg === 'best') { el.innerHTML = seg + bestHTML(N); return; }
   const list = N.regions?.[S.nreg] || [];
   const fc = S.nfc[S.nreg]?.data || {};
   const groups = [];
@@ -1455,8 +1460,118 @@ function renderNeige() {
   <p class="note app-ver">Météo croisée · version ${APP_VERSION}</p>`;
   el.innerHTML = html;
 }
+
+// ---------- Neige : meilleures stations autour d'une ville ----------
+const nFrom = () => S.nfrom || (S.gps ? { name: 'Ma position', lat: S.gps.lat, lon: S.gps.lon, gps: true } : null);
+function distKm(a, b) {
+  const R = 6371, r = Math.PI / 180, dLa = (b.lat - a.lat) * r, dLo = (b.lon - a.lon) * r;
+  const h = Math.sin(dLa / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLo / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+// Temps de route estimé : distance à vol d'oiseau × 1,4, à 60 km/h de moyenne (routes de montagne)
+const driveTxt = km => { const m = Math.round(km * 1.4 / 60 * 60 / 5) * 5; return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`; };
+const SKY = { clear: [10, 'grand soleil'], partly: [8, 'éclaircies'], cloudy: [4, 'nuageux'], fog: [1, 'brouillard'], snow: [4, 'chutes de neige'],
+  drizzle: [0, 'bruine'], rain: [0, 'pluie'], heavyrain: [0, 'forte pluie'], sleet: [0, 'pluie et neige'], thunder: [0, 'orages'] };
+// Note sur 100 : neige au sol (40), domaine ouvert (20), neige fraîche (10), météo du jour (30)
+function scoreStation(s0, m, fc, di) {
+  const recent = freshSt(s0);
+  const today = new Date().toISOString().slice(0, 10);
+  const d = fc?.[di];
+  const key = d?.key || today;
+  const isOpen = recent && (s0.lifts?.[0] > 0 || s0.flag === 1);
+  const opensBy = s0.open && s0.open > today && s0.open <= key;
+  if (s0.close && key > s0.close) return { out: 'saison terminée' };
+  if (!isOpen && !opensBy) return { out: recent ? 'fermée' : 'sans relevé récent' };
+  const top = recent && ok(s0.snow?.summit) ? s0.snow.summit : braAt(m, s0.top);
+  const base = recent && ok(s0.snow?.base) ? s0.snow.base : braAt(m, s0.base);
+  const why = [];
+  let sc = 25 * Math.min(top ?? 0, 150) / 150 + 15 * Math.min(base ?? 0, 80) / 80;
+  if (ok(top)) why.push(`${Math.round(top)} cm en haut`);
+  const [lo, lt] = s0.lifts || [];
+  const pct = isOpen && ok(lo) && lt ? lo / lt : null;
+  sc += pct != null ? 20 * pct : 8;
+  if (pct != null) why.push(`${Math.round(pct * 100)} % des remontées`); else if (opensBy) why.push('ouverture prévue ce jour-là');
+  let fresh = (recent ? s0.snow?.last72 || 0 : 0) + (fc || []).slice(0, di).reduce((a, x) => a + (x.snow || 0), 0);
+  sc += 10 * Math.min(fresh, 30) / 30;
+  if (fresh >= 5) why.push(`${Math.round(fresh)} cm de fraîche`);
+  let o = null;
+  if (d) {
+    o = liftOutlook(s0, d);
+    sc += { ok: 20, mid: 8, bad: 0, off: 0 }[o.c];
+    const sky = SKY[d.kind] || [3, ''];
+    sc += sky[0];
+    if (sky[1]) why.push(sky[1]);
+    if (ok(d.tmax) && d.tmax > 6) { sc -= 5; why.push('neige lourde (redoux)'); }
+    if (o.c === 'bad' || o.c === 'mid') why.push(o.t);
+  } else sc += 12;
+  return { sc: Math.max(0, Math.min(100, Math.round(sc))), why, o, d, top, base };
+}
+function bestHTML(N) {
+  const from = nFrom();
+  let h = `<div class="card nfrom">
+    <div class="search"><input id="nfrom-search" type="search" placeholder="Ville de départ…" autocomplete="off" value=""></div>
+    <div id="nfrom-results" class="results"></div>
+    <div class="small" style="margin-top:8px">Départ : <b>${from ? esc(from.name) : '—'}</b>${S.nfrom && S.gps ? ' · <a href="#" data-ngps>utiliser ma position</a>' : ''}</div>
+    <div class="nopts"><span class="small">Rayon</span>${[150, 250, 400, 2000].map(r => `<button data-nrad="${r}" class="${S.nrad === r ? 'active' : ''}">${r >= 2000 ? 'Tout' : r + ' km'}</button>`).join('')}</div>
+    <div class="nopts"><span class="small">Jour</span>${[0, 1, 2, 3].map(i => {
+      const k = new Date(Date.now() + i * 864e5).toISOString().slice(0, 10);
+      return `<button data-nday="${i}" class="${S.nday === i ? 'active' : ''}">${dayName(k, i)}</button>`;
+    }).join('')}</div>
+  </div>`;
+  if (!from) return h + '<div class="card empty">Tapez une ville de départ ci-dessus (ou autorisez la localisation) pour classer les stations autour de vous.</div>';
+  const all = [];
+  for (const [reg, list] of Object.entries(N.regions || {})) for (const s of list) {
+    if (!ok(s.lat)) continue;
+    const km = distKm(from, s);
+    if (km > S.nrad) continue;
+    const m = N.massifs?.[String(s.massif)];
+    all.push({ s, reg, km, m, r: scoreStation(s, m, S.nfc[reg]?.data?.[s.id], S.nday) });
+  }
+  const ranked = all.filter(x => !x.r.out).sort((a, b) => b.r.sc - a.r.sc || a.km - b.km);
+  const out = all.filter(x => x.r.out).sort((a, b) => a.km - b.km);
+  if (!all.length) return h + `<div class="card empty">Aucune station suivie à moins de ${S.nrad} km de ${esc(from.name)}. Élargissez le rayon.</div>`;
+  const loading = Object.keys(N.regions || {}).some(reg => !S.nfc[reg] && all.some(x => x.reg === reg));
+  h += `<h2>Meilleures conditions ${S.nday === 0 ? "aujourd'hui" : S.nday === 1 ? 'demain' : dayName(new Date(Date.now() + S.nday * 864e5).toISOString().slice(0, 10), S.nday).toLowerCase()}${loading ? ' <span class="small">(prévisions en cours…)</span>' : ''}</h2>`;
+  if (!ranked.length) h += '<div class="card empty">Aucune station ouverte dans ce rayon ce jour-là.</div>';
+  h += ranked.slice(0, 10).map((x, i) => {
+    const { s, r } = x;
+    const col = r.sc >= 70 ? '#3ddc97' : r.sc >= 50 ? '#a3e635' : r.sc >= 35 ? '#ffc857' : '#ff9f43';
+    return `<button class="card nbest" data-goto="${esc(s.id)}" data-reg="${x.reg}">
+      <span class="nrank">${i + 1}</span>
+      <div class="nb-main"><b>${esc(s.name)}</b> <span class="small">${esc(NREG[x.reg])}</span>
+        <div class="small">${Math.round(x.km)} km · ≈ ${driveTxt(x.km)} de route</div>
+        <div class="nb-why">${esc(r.why.join(' · '))}</div></div>
+      <div class="nb-side"><span class="nscore" style="color:${col};border-color:${col}">${r.sc}</span>${r.d ? icon(r.d.kind, true, 'ico sm') : ''}</div>
+    </button>`;
+  }).join('');
+  if (out.length) h += `<p class="note">Non classées : ${out.map(x => `${esc(x.s.name)} (${x.r.out})`).join(', ')}.</p>`;
+  h += `<p class="note">Note sur 100 : neige au sol en haut et en bas des pistes (40 points), part des remontées ouvertes (20), neige fraîche récente et prévue (10), météo du jour au sommet : vent, ciel, redoux (30). Distances à vol d'oiseau, temps de route estimé. Touchez une station pour voir sa fiche.</p>`;
+  return h;
+}
+async function searchFrom(q) {
+  const box = $('#nfrom-results');
+  try {
+    const j = await getJSON(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=6&language=fr&format=json`);
+    const res = j.results || [];
+    box.innerHTML = res.length ? res.map((r, i) => `<button data-i="${i}">${esc(r.name)} <span class="small">${esc([r.admin1, r.country].filter(Boolean).join(', '))}</span></button>`).join('') : '<div class="small" style="padding:10px">Aucun résultat</div>';
+    box.querySelectorAll('button').forEach(b => b.onclick = () => {
+      const r = res[+b.dataset.i];
+      S.nfrom = { name: r.name, lat: r.latitude, lon: r.longitude };
+      localStorage.setItem('nfrom', JSON.stringify(S.nfrom));
+      refreshNeige();
+    });
+  } catch { box.innerHTML = '<div class="small" style="padding:10px">Recherche impossible (hors ligne ?)</div>'; }
+}
+let nfromTimer;
+$('#tab-neige').addEventListener('input', e => {
+  if (e.target.id !== 'nfrom-search') return;
+  clearTimeout(nfromTimer);
+  const q = e.target.value.trim();
+  if (q.length < 2) { $('#nfrom-results').innerHTML = ''; return; }
+  nfromTimer = setTimeout(() => searchFrom(q), 300);
+});
 async function refreshNeige(force) {
-  $('#loc-title').textContent = 'Neige · ' + NREG[S.nreg];
+  $('#loc-title').textContent = S.nreg === 'best' ? 'Neige · Meilleures stations' : 'Neige · ' + NREG[S.nreg];
   renderNeige();
   $('#refresh').classList.add('spin');
   setStatus('Chargement de l\'enneigement…');
@@ -1465,7 +1580,8 @@ async function refreshNeige(force) {
     if (S.tab !== 'neige') return;
     renderNeige();
     const reg = S.nreg;
-    try { await loadNeigeFc(reg, N.regions?.[reg] || [], force); } catch (e) { /* prévisions facultatives */ }
+    const regs = reg === 'best' ? Object.keys(N.regions || {}) : [reg];
+    await Promise.all(regs.map(r => loadNeigeFc(r, N.regions?.[r] || [], force).catch(() => {})));
     if (S.tab !== 'neige' || S.nreg !== reg) return;
     renderNeige();
     const u = new Date(N.updated);
@@ -1475,6 +1591,16 @@ async function refreshNeige(force) {
   } finally { $('#refresh').classList.remove('spin'); }
 }
 $('#tab-neige').addEventListener('click', e => {
+  const t = e.target.closest('[data-nrad],[data-nday],[data-ngps],[data-goto]');
+  if (t?.dataset.nrad) { S.nrad = +t.dataset.nrad; localStorage.setItem('nrad', S.nrad); return renderNeige(); }
+  if (t?.dataset.nday) { S.nday = +t.dataset.nday; return renderNeige(); }
+  if (t && 'ngps' in t.dataset) { e.preventDefault(); S.nfrom = null; localStorage.removeItem('nfrom'); return renderNeige(); }
+  if (t?.dataset.goto) {
+    S.nreg = t.dataset.reg; localStorage.setItem('nreg', S.nreg);
+    refreshNeige().then(() => $('#st-' + t.dataset.goto)?.scrollIntoView({ block: 'start' }));
+    setTimeout(() => $('#st-' + t.dataset.goto)?.scrollIntoView({ block: 'start' }), 50);
+    return;
+  }
   const b = e.target.closest('button[data-nreg]');
   if (!b) return;
   S.nreg = b.dataset.nreg; localStorage.setItem('nreg', S.nreg);
@@ -1482,7 +1608,7 @@ $('#tab-neige').addEventListener('click', e => {
   refreshNeige();
 });
 
-const APP_VERSION = 17;
+const APP_VERSION = 18;
 // ---------- Rendu : Villes ----------
 let searchTimer = null;
 function renderVilles() {

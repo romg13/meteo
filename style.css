@@ -251,8 +251,8 @@ h3.sub { font-size: 13px; color: var(--mut); font-weight: 600; margin: 16px 0 6p
 .app-ver { text-align: center; margin-top: 20px; opacity: .8; }
 /* Neige */
 body.t-neige #loc-chips { display: none; }
-.nseg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: var(--card); border-radius: 12px; padding: 4px; margin: 4px 0 6px; }
-.nseg button { padding: 9px 4px; border-radius: 9px; color: var(--mut); font-size: 14px; }
+.nseg { display: grid; grid-template-columns: 1.25fr 1fr 1fr 1fr; gap: 4px; background: var(--card); border-radius: 12px; padding: 4px; margin: 4px 0 6px; }
+.nseg button { padding: 9px 2px; border-radius: 9px; color: var(--mut); font-size: 13px; }
 .nseg button.active { background: var(--acc); color: #fff; font-weight: 600; }
 .nmassif { background: var(--bg2); }
 .nm-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; }
@@ -290,3 +290,16 @@ body.t-neige #loc-chips { display: none; }
 .nwarn { margin-top: 8px; color: #ffc857; }
 .nupd { margin-top: 8px; }
 .nlegend { line-height: 1.6; }
+.nfrom .results button { font-size: 15px; }
+.nopts { display: flex; align-items: center; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+.nopts .small { width: 44px; }
+.nopts button { padding: 6px 11px; border-radius: 999px; background: var(--bg2); color: var(--mut); font-size: 13px; }
+.nopts button.active { background: var(--acc); color: #fff; }
+.nbest { display: grid; grid-template-columns: 30px 1fr auto; gap: 10px; align-items: center; width: 100%; text-align: left; color: inherit; }
+.nrank { font-size: 20px; font-weight: 700; color: var(--mut); text-align: center; }
+.nb-main b { font-size: 16px; }
+.nb-why { font-size: 13px; margin-top: 4px; }
+.nb-side { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.nscore { font-size: 18px; font-weight: 700; border: 2px solid; border-radius: 50%; width: 44px; height: 44px; display: grid; place-items: center; }
+.nb-side .ico.sm { width: 30px; height: 30px; }
+.nst { scroll-margin-top: 120px; }

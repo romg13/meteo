@@ -13,6 +13,7 @@ NOAA GFS, UK Met Office, MET Norway) et en tire une moyenne avec un indice de fi
 - **Neige** : principales stations des Alpes du Nord, Alpes du Sud et Pyrénées : neige en bas et en haut des pistes,
   remontées ouvertes, dates de saison (Skiinfo), enneigement et risque d'avalanche par massif (Météo-France),
   prévision d'ouverture des remontées sur 4 jours d'après le vent et la neige au sommet (Open-Meteo).
+  « Près de moi » : classement des stations ouvertes autour d'une ville (neige, remontées, météo du jour).
 - **Villes** : vos lieux favoris.
 
 ## Mise en ligne sur GitHub Pages
