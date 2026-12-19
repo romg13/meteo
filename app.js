@@ -781,7 +781,7 @@ function renderMer(d) {
   let far = '';
   if (l && at) {
     const R = Math.PI / 180, km = 6371 * Math.acos(Math.min(1, Math.sin(l.lat * R) * Math.sin(at.lat * R) + Math.cos(l.lat * R) * Math.cos(at.lat * R) * Math.cos((l.lon - at.lon) * R)));
-    if (km > 8) far = `<div class="card small">📍 ${esc(l.name || 'Ce lieu')} n'est pas au bord de l'eau : données du point de mer le plus proche, à ${Math.round(km)} km${dirName ? ' vers le ' + dirName((Math.atan2(Math.sin((at.lon - l.lon) * R) * Math.cos(at.lat * R), Math.cos(l.lat * R) * Math.sin(at.lat * R) - Math.sin(l.lat * R) * Math.cos(at.lat * R) * Math.cos((at.lon - l.lon) * R)) / R + 360) % 360) : ''}.</div>`;
+    if (km > 8) far = `<div class="card small">📍 Données marines calculées au point de mer le plus proche des modèles, à ${Math.round(km)} km${dirName ? ' vers le ' + dirName((Math.atan2(Math.sin((at.lon - l.lon) * R) * Math.cos(at.lat * R), Math.cos(l.lat * R) * Math.sin(at.lat * R) - Math.sin(l.lat * R) * Math.cos(at.lat * R) * Math.cos((at.lon - l.lon) * R)) / R + 360) % 360) : ''}.</div>`;
   }
   el.innerHTML = far + marineHTML(d, curLoc()) + `<p class="note">Vagues : Météo-France, ECMWF, NOAA et DWD ; température de l'eau : Météo-France, via <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo Marine</a>. Bulletin côtier et avis de grand frais : <a href="https://meteofrance.com" target="_blank" rel="noopener">Météo-France</a>.</p>`;
 }
