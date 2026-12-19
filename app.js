@@ -814,9 +814,9 @@ function renderPluie(nw, d) {
       <h2>Pluie prévue dans l'heure</h2>
       <div class="card"><div id="radar"></div>
         <div class="radar-ctl"><button class="btn sec" id="radar-play">⏸</button><input type="range" id="radar-slider" min="0" max="0" value="0"><span id="radar-time" class="small">–</span></div>
-        <div class="scale"><i style="background:#9cc9ff"></i><i style="background:#4aa8ff"></i><i style="background:#2563eb"></i><i style="background:#7c3aed"></i><i style="background:#d946ef"></i></div>
-        <div class="small" style="display:flex;justify-content:space-between"><span>faible</span><span>forte</span></div>
-        <p class="note">Carte calculée, pas une image radar : pluie prévue tous les quarts d'heure sur 121 points dans un rayon de 30 km (cadre en pointillés), par le modèle le plus précis disponible ici (AROME haute résolution en France, ICON-D2 en Europe centrale). Données <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a>.<br><b>Touchez la carte</b> pour afficher la météo de la commune touchée.</p>
+        <div class="scale rscale"></div>
+        <div class="small rscale-l"><span>0,1</span><span>0,5</span><span>2</span><span>5</span><span>10 mm/h</span></div>
+        <p class="note">Carte calculée, pas une image radar : pluie prévue tous les quarts d'heure sur 121 points dans un rayon de 30 km, avec un déplacement estimé entre deux quarts d'heure pour une animation continue (cadre en pointillés), par le modèle le plus précis disponible ici (AROME haute résolution en France, ICON-D2 en Europe centrale). Données <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a>.<br><b>Touchez la carte</b> pour afficher la météo de la commune touchée.</p>
       </div>`;
     initRainMap();
   }
@@ -867,8 +867,12 @@ function renderPluie(nw, d) {
 }
 
 // Carte de pluie prévue (Leaflet + grille de points Open-Meteo au quart d'heure)
-const RM = { map: null, marker: null, box: null, overlay: null, frames: [], idx: 0, timer: null, playing: true, key: null, force: false };
-const RM_N = 11, RM_STEP = 6; // 11 × 11 points espacés de 6 km
+const RM = { map: null, marker: null, box: null, overlay: null, frames: [], fine: [], vec: [], p: 0, hold: 0, last: 0, drawn: -1, playing: true, key: null, force: false };
+const RM_N = 11, RM_STEP = 6;   // 11 × 11 points espacés de 6 km (rayon 30 km) : chaque point compte comme un appel Open-Meteo
+const RM_TTL = 10 * 60 * 1000;
+const RM_K = 4;                 // sur-échantillonnage de la grille pour le calcul du déplacement
+const RM_R = 140;               // résolution de l'image affichée
+const RM_SPEED = 1.6;           // secondes par quart d'heure dans l'animation
 S.rainmap = {};
 function loadLeaflet() {
   if (window.L) return Promise.resolve();
@@ -891,8 +895,8 @@ async function initRainMap() {
     RM.marker = L.circleMarker([l.lat, l.lon], { radius: 7, color: '#fff', weight: 2, fillColor: '#5aa2ff', fillOpacity: 1, pane: 'markerPane' }).addTo(RM.map);
     RM.map.on('click', e => pickOnMap(e.latlng.lat, e.latlng.lng));
     $('#radar-play').onclick = () => { RM.playing = !RM.playing; $('#radar-play').textContent = RM.playing ? '⏸' : '▶'; };
-    $('#radar-slider').oninput = e => { RM.playing = false; $('#radar-play').textContent = '▶'; showRainFrame(+e.target.value); };
-    RM.timer = setInterval(() => { if (RM.playing && RM.frames.length > 1 && S.tab === 'pluie') showRainFrame((RM.idx + 1) % RM.frames.length); }, 1100);
+    $('#radar-slider').oninput = e => { RM.playing = false; $('#radar-play').textContent = '▶'; RM.p = +e.target.value; drawRain(); };
+    requestAnimationFrame(rainLoop);
     updateRainMap();
   } catch (e) {
     const r = $('#radar'); if (r) r.innerHTML = '<p class="empty">Carte indisponible (hors ligne ?)</p>';
@@ -933,7 +937,7 @@ function rainGrid(l) {
 }
 async function loadRainMap(l, force) {
   const k = keyOf(l), c = S.rainmap[k];
-  if (!force && c && Date.now() - c.ts < NOW_TTL) return c;
+  if (!force && c && Date.now() - c.ts < RM_TTL) return c;
   const g = rainGrid(l);
   const j = await getJSON(`https://api.open-meteo.com/v1/forecast?latitude=${g.pts.map(p => p[0].toFixed(3)).join(',')}&longitude=${g.pts.map(p => p[1].toFixed(3)).join(',')}` +
     `&minutely_15=precipitation&forecast_minutely_15=7&timeformat=unixtime&timezone=auto`);
@@ -945,17 +949,108 @@ async function loadRainMap(l, force) {
   S.rainmap[k] = res;
   return res;
 }
-function frameURL(f) {
-  const cv = document.createElement('canvas'); cv.width = cv.height = RM_N;
-  const ctx = cv.getContext('2d');
-  f.v.forEach((v, n) => {
-    const mmh = (v ?? 0) * 4;
-    if (mmh < 0.1) return;
-    ctx.globalAlpha = Math.min(0.9, 0.45 + mmh / 10);
-    ctx.fillStyle = rainColor(mmh);
-    ctx.fillRect(n % RM_N, Math.floor(n / RM_N), 1, 1);
-  });
-  return cv.toDataURL();
+/* Animation fluide : la grille est sur-échantillonnée, puis on estime pour chaque quart d'heure
+   le déplacement d'ensemble de la pluie (corrélation entre deux échéances). Une position
+   intermédiaire mélange l'échéance A avancée de t·v et l'échéance B reculée de (1−t)·v. */
+function upsample(v) {
+  const N = RM_N, F = (N - 1) * RM_K + 1, out = new Float32Array(F * F);
+  for (let y = 0; y < F; y++) for (let x = 0; x < F; x++) {
+    const gx = x / RM_K, gy = y / RM_K, x0 = Math.min(N - 2, Math.floor(gx)), y0 = Math.min(N - 2, Math.floor(gy)), fx = gx - x0, fy = gy - y0;
+    const a = v[y0 * N + x0], b = v[y0 * N + x0 + 1], c = v[(y0 + 1) * N + x0], d = v[(y0 + 1) * N + x0 + 1];
+    out[y * F + x] = (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy;
+  }
+  return out;
+}
+// Lissage léger (deux passes de flou en boîte, rayon 2 cellules fines ≈ 2,5 km)
+function smoothF(G) {
+  const F = (RM_N - 1) * RM_K + 1, r = 2, tmp = new Float32Array(G.length);
+  let src = G, dst = tmp;
+  for (let pass = 0; pass < 2; pass++) {
+    for (let y = 0; y < F; y++) for (let x = 0; x < F; x++) {
+      let sum = 0, n = 0;
+      for (let k = -r; k <= r; k++) { const xx = x + k; if (xx >= 0 && xx < F) { sum += src[y * F + xx]; n++; } }
+      dst[y * F + x] = sum / n;
+    }
+    for (let y = 0; y < F; y++) for (let x = 0; x < F; x++) {
+      let sum = 0, n = 0;
+      for (let k = -r; k <= r; k++) { const yy = y + k; if (yy >= 0 && yy < F) { sum += dst[yy * F + x]; n++; } }
+      src[y * F + x] = sum / n;
+    }
+  }
+  return G;
+}
+function motion(A, B) {
+  const F = (RM_N - 1) * RM_K + 1, M = 7;
+  let tot = 0; for (let i = 0; i < A.length; i++) tot += A[i] + B[i];
+  if (tot < 0.5) return [0, 0];
+  let best = [0, 0], bestC = Infinity;
+  for (let dy = -M; dy <= M; dy++) for (let dx = -M; dx <= M; dx++) {
+    let c = 0, n = 0;
+    for (let y = Math.max(0, -dy); y < Math.min(F, F - dy); y += 2) for (let x = Math.max(0, -dx); x < Math.min(F, F - dx); x += 2) {
+      const a = A[y * F + x], b = B[(y + dy) * F + x + dx];
+      if (a > 0.05 || b > 0.05) { const e = a - b; c += e * e; n++; }
+    }
+    if (!n) continue;
+    c = c / n * (1 + 0.004 * (dx * dx + dy * dy)); // légère préférence pour l'immobilité
+    if (c < bestC) { bestC = c; best = [dx, dy]; }
+  }
+  return best;
+}
+function sampleF(G, x, y) {
+  const F = (RM_N - 1) * RM_K + 1;
+  if (x < 0 || y < 0 || x > F - 1 || y > F - 1) return 0;
+  const x0 = Math.min(F - 2, Math.floor(x)), y0 = Math.min(F - 2, Math.floor(y)), fx = x - x0, fy = y - y0;
+  return (G[y0 * F + x0] * (1 - fx) + G[y0 * F + x0 + 1] * fx) * (1 - fy) + (G[(y0 + 1) * F + x0] * (1 - fx) + G[(y0 + 1) * F + x0 + 1] * fx) * fy;
+}
+// Couleurs continues (mm/h) : du bleu clair au magenta, opacité franche dès 0,2 mm/h
+const RAIN_STOPS = [[0.1, [156, 201, 255]], [0.5, [74, 168, 255]], [2, [37, 99, 235]], [5, [124, 58, 237]], [10, [217, 70, 239]], [30, [255, 120, 200]]];
+function rainRGBA(v) {
+  if (v < 0.06) return null;
+  let c = RAIN_STOPS[0][1];
+  for (let i = 1; i < RAIN_STOPS.length; i++) {
+    const [v1, c1] = RAIN_STOPS[i - 1], [v2, c2] = RAIN_STOPS[i];
+    if (v <= v1) break;
+    const t = Math.min(1, Math.log(v / v1) / Math.log(v2 / v1));
+    c = c1.map((x, k) => x + (c2[k] - x) * t);
+    if (v <= v2) break;
+  }
+  const a = v < 0.2 ? (v - 0.06) / 0.14 * 0.8 : Math.min(0.95, 0.8 + v / 50);
+  return [c[0], c[1], c[2], a * 255];
+}
+const RM_CV = document.createElement('canvas');
+RM_CV.width = RM_CV.height = RM_R;
+function drawRain() {
+  if (!RM.overlay || !RM.fine.length) return;
+  const n = RM.fine.length, p = Math.max(0, Math.min(n - 1, RM.p));
+  const i = Math.min(n - 2, Math.floor(p)), t = n > 1 ? p - i : 0;
+  const A = RM.fine[Math.max(0, i)], B = RM.fine[Math.min(n - 1, i + 1)], [vx, vy] = RM.vec[i] || [0, 0];
+  const F = (RM_N - 1) * RM_K + 1, ctx = RM_CV.getContext('2d'), img = ctx.createImageData(RM_R, RM_R), D = img.data;
+  for (let py = 0; py < RM_R; py++) for (let px = 0; px < RM_R; px++) {
+    const fx = px / (RM_R - 1) * (F - 1), fy = py / (RM_R - 1) * (F - 1);
+    const edge = Math.min(1, Math.min(px, py, RM_R - 1 - px, RM_R - 1 - py) / (RM_R * 0.05)); // fondu au bord du cadre
+    const v = edge * ((1 - t) * sampleF(A, fx - t * vx, fy - t * vy) + t * sampleF(B, fx + (1 - t) * vx, fy + (1 - t) * vy));
+    const c = rainRGBA(v);
+    if (!c) continue;
+    const o = (py * RM_R + px) * 4;
+    D[o] = c[0]; D[o + 1] = c[1]; D[o + 2] = c[2]; D[o + 3] = c[3];
+  }
+  ctx.putImageData(img, 0, 0);
+  RM.overlay.setUrl(RM_CV.toDataURL());
+  $('#radar-slider').value = p;
+  const f0 = RM.frames[0], ft = RM.frames[i].t + t * 900;
+  const mins = Math.round((ft - f0.t) / 300) * 5;
+  const wet = (RM.frames[Math.round(p)]?.wet ?? 0) > 0;
+  $('#radar-time').textContent = (mins === 0 ? 'Maintenant' : `${hm(Math.round(ft / 300) * 300, f0.off)} (+${mins} min)`) + (wet ? '' : ' · pas de pluie');
+}
+function rainLoop(ts) {
+  requestAnimationFrame(rainLoop);
+  if (!RM.playing || RM.frames.length < 2 || S.tab !== 'pluie' || document.hidden) { RM.last = ts; return; }
+  const dt = Math.min(0.1, (ts - (RM.last || ts)) / 1000);
+  RM.last = ts;
+  if (RM.hold > 0) { RM.hold -= dt; if (RM.hold <= 0) RM.p = 0; else return; }
+  RM.p += dt / RM_SPEED;
+  if (RM.p >= RM.frames.length - 1) { RM.p = RM.frames.length - 1; RM.hold = 1.4; }
+  if (ts - RM.drawn > 33) { RM.drawn = ts; drawRain(); }
 }
 async function updateRainMap() {
   const l = curLoc();
@@ -971,26 +1066,19 @@ async function updateRainMap() {
     const bounds = [[l.lat - hb * g.dLat, l.lon - hb * g.dLon], [l.lat + hb * g.dLat, l.lon + hb * g.dLon]];
     if (RM.box) RM.map.removeLayer(RM.box);
     RM.box = L.rectangle(bounds, { color: '#94a3c4', weight: 1, dashArray: '4 4', fill: false, interactive: false }).addTo(RM.map);
-    RM.frames = r.frames.map(f => ({ t: f.t, url: frameURL(f), off: r.off, wet: f.v.filter(v => (v ?? 0) * 4 >= 0.1).length }));
+    RM.frames = r.frames.map(f => ({ t: f.t, off: r.off, wet: f.v.filter(v => (v ?? 0) * 4 >= 0.1).length }));
+    RM.fine = r.frames.map(f => smoothF(upsample(f.v.map(v => (v ?? 0) * 4))));
+    RM.vec = RM.fine.slice(1).map((B, i) => motion(RM.fine[i], B));
     if (RM.overlay) RM.map.removeLayer(RM.overlay);
-    RM.overlay = L.imageOverlay(RM.frames[0]?.url || '', bounds, { opacity: 0.85, className: 'rainimg', interactive: false }).addTo(RM.map);
+    RM.overlay = L.imageOverlay(RM_CV.toDataURL(), bounds, { opacity: 1, className: 'rainimg', interactive: false }).addTo(RM.map);
     RM.key = k;
-    $('#radar-slider').max = RM.frames.length - 1;
-    showRainFrame(Math.min(RM.idx, RM.frames.length - 1));
+    const sl = $('#radar-slider'); sl.max = RM.frames.length - 1; sl.step = 0.01;
+    RM.p = Math.min(RM.p, RM.frames.length - 1);
+    drawRain();
   } catch (e) {
-    $('#radar-time').textContent = 'carte indisponible';
+    $('#radar-time').textContent = /429/.test(e.message) ? 'trop de demandes, réessayez dans 1 min' : 'carte indisponible';
   }
 }
-function showRainFrame(i) {
-  const f = RM.frames[i];
-  if (!f || !RM.overlay) return;
-  RM.idx = i;
-  RM.overlay.setUrl(f.url);
-  $('#radar-slider').value = i;
-  const mins = Math.max(0, Math.round((f.t - Date.now() / 1000) / 60));
-  $('#radar-time').textContent = (i === 0 ? 'Maintenant' : `${hm(f.t, f.off)} (+${Math.round(mins / 5) * 5} min)`) + (f.wet ? '' : ' · pas de pluie');
-}
-
 // ---------- Rendu : Vent ----------
 function compass(dir, speed, gust) {
   const ticks = [...Array(36)].map((_, i) => {

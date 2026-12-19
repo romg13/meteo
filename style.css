@@ -243,6 +243,8 @@ h3.sub { font-size: 13px; color: var(--mut); font-weight: 600; margin: 16px 0 6p
 .wk-r { font-size: 9px; color: var(--mut); }
 @media (max-width: 520px) { .week { grid-template-columns: repeat(4, 1fr); } }
 .coast { font-size: 14px; }
-.rainimg { image-rendering: auto; }
 .chip.add { background: transparent; border: 1px dashed var(--acc); color: var(--acc); }
 #radar { cursor: pointer; }
+.rainimg { image-rendering: auto; filter: drop-shadow(0 0 1px rgba(0,0,0,.6)); }
+.rscale { height: 10px; border-radius: 5px; margin-top: 12px; background: linear-gradient(90deg, rgba(156,201,255,.35) 0%, #9cc9ff 8%, #4aa8ff 30%, #2563eb 55%, #7c3aed 78%, #d946ef 100%); }
+.rscale-l { display: flex; justify-content: space-between; margin-top: 3px; }
