@@ -244,3 +244,5 @@ h3.sub { font-size: 13px; color: var(--mut); font-weight: 600; margin: 16px 0 6p
 @media (max-width: 520px) { .week { grid-template-columns: repeat(4, 1fr); } }
 .coast { font-size: 14px; }
 .rainimg { image-rendering: auto; }
+.chip.add { background: transparent; border: 1px dashed var(--acc); color: var(--acc); }
+#radar { cursor: pointer; }

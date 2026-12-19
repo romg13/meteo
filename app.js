@@ -183,6 +183,7 @@ const S = {
   cities: JSON.parse(localStorage.getItem('cities') || '[]'),
   sel: localStorage.getItem('sel') || 'gps',
   gps: JSON.parse(localStorage.getItem('gps') || 'null'),
+  tmp: JSON.parse(localStorage.getItem('tmp') || 'null'), // lieu choisi sur la carte, non enregistré
   gpsError: null,
   data: {}, // clé -> { ts, ...résultat }
   now: {},
@@ -192,6 +193,7 @@ const keyOf = l => l.lat.toFixed(3) + ',' + l.lon.toFixed(3);
 function saveCities() { localStorage.setItem('cities', JSON.stringify(S.cities)); }
 function curLoc() {
   if (S.sel === 'gps') return S.gps;
+  if (S.sel === 'tmp' && S.tmp) return S.tmp;
   return S.cities.find(c => c.id === S.sel) || S.gps;
 }
 
@@ -652,7 +654,9 @@ function chart({ n, series, band, labels, h = 170, unit = '', zero = false }) {
 // ---------- Rendu : en-tête ----------
 function renderChips() {
   const chips = [{ id: 'gps', name: '📍 Ma position' }, ...S.cities.map(c => ({ id: c.id, name: c.name }))];
-  $('#loc-chips').innerHTML = chips.map(c => `<button class="chip ${S.sel === c.id ? 'active' : ''}" data-id="${esc(c.id)}">${esc(c.name)}</button>`).join('');
+  if (S.tmp) chips.push({ id: 'tmp', name: '🗺️ ' + S.tmp.name });
+  $('#loc-chips').innerHTML = chips.map(c => `<button class="chip ${S.sel === c.id ? 'active' : ''}" data-id="${esc(c.id)}">${esc(c.name)}</button>`).join('') +
+    (S.tmp ? `<button class="chip add" data-save="1" title="Ajouter ${esc(S.tmp.name)} à mes villes">＋ Ajouter</button>` : '');
   const l = curLoc();
   $('#loc-title').textContent = l ? (S.sel === 'gps' ? (l.name || 'Ma position') : l.name) : 'Météo croisée';
 }
@@ -812,7 +816,7 @@ function renderPluie(nw, d) {
         <div class="radar-ctl"><button class="btn sec" id="radar-play">⏸</button><input type="range" id="radar-slider" min="0" max="0" value="0"><span id="radar-time" class="small">–</span></div>
         <div class="scale"><i style="background:#9cc9ff"></i><i style="background:#4aa8ff"></i><i style="background:#2563eb"></i><i style="background:#7c3aed"></i><i style="background:#d946ef"></i></div>
         <div class="small" style="display:flex;justify-content:space-between"><span>faible</span><span>forte</span></div>
-        <p class="note">Carte calculée, pas une image radar : pluie prévue tous les quarts d'heure sur 121 points dans un rayon de 30 km (cadre en pointillés), par le modèle le plus précis disponible ici (AROME haute résolution en France, ICON-D2 en Europe centrale). Données <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a>.</p>
+        <p class="note">Carte calculée, pas une image radar : pluie prévue tous les quarts d'heure sur 121 points dans un rayon de 30 km (cadre en pointillés), par le modèle le plus précis disponible ici (AROME haute résolution en France, ICON-D2 en Europe centrale). Données <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a>.<br><b>Touchez la carte</b> pour afficher la météo de la commune touchée.</p>
       </div>`;
     initRainMap();
   }
@@ -885,6 +889,7 @@ async function initRainMap() {
     RM.map = L.map('radar', { zoomControl: true, attributionControl: true }).setView([l.lat, l.lon], 9);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 13, className: 'basemap', attribution: '© OpenStreetMap' }).addTo(RM.map);
     RM.marker = L.circleMarker([l.lat, l.lon], { radius: 7, color: '#fff', weight: 2, fillColor: '#5aa2ff', fillOpacity: 1, pane: 'markerPane' }).addTo(RM.map);
+    RM.map.on('click', e => pickOnMap(e.latlng.lat, e.latlng.lng));
     $('#radar-play').onclick = () => { RM.playing = !RM.playing; $('#radar-play').textContent = RM.playing ? '⏸' : '▶'; };
     $('#radar-slider').oninput = e => { RM.playing = false; $('#radar-play').textContent = '▶'; showRainFrame(+e.target.value); };
     RM.timer = setInterval(() => { if (RM.playing && RM.frames.length > 1 && S.tab === 'pluie') showRainFrame((RM.idx + 1) % RM.frames.length); }, 1100);
@@ -892,6 +897,34 @@ async function initRainMap() {
   } catch (e) {
     const r = $('#radar'); if (r) r.innerHTML = '<p class="empty">Carte indisponible (hors ligne ?)</p>';
   }
+}
+// Toucher la carte : bascule sur la commune la plus proche du point touché
+async function pickOnMap(lat, lon) {
+  const pop = L.popup({ closeButton: false, autoPan: false }).setLatLng([lat, lon]).setContent('Recherche du lieu…').openOn(RM.map);
+  let place = null;
+  try {
+    const c = await getJSON(`https://geo.api.gouv.fr/communes?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&fields=nom,centre&format=json`);
+    if (c.length) {
+      const [clon, clat] = c[0].centre?.coordinates || [lon, lat];
+      place = { name: c[0].nom, lat: clat, lon: clon };
+    }
+  } catch { /* hors ligne */ }
+  if (!place) {
+    try {
+      const j = await getJSON(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat.toFixed(3)}&longitude=${lon.toFixed(3)}&localityLanguage=fr`);
+      const nm = j.city || j.locality;
+      if (nm) place = { name: nm, lat, lon };
+    } catch { /* hors ligne */ }
+  }
+  if (!place) { pop.setContent('Aucune commune ici (en mer ?)'); setTimeout(() => RM.map.closePopup(pop), 1800); return; }
+  RM.map.closePopup(pop);
+  const near = (a, b) => Math.hypot(a.lat - b.lat, (a.lon - b.lon) * Math.cos(a.lat * Math.PI / 180)) < 0.03;
+  const fav = S.cities.find(c => c.name.toLowerCase() === place.name.toLowerCase() || near(c, place));
+  if (fav) S.sel = fav.id;
+  else { S.tmp = { id: 'tmp', ...place }; localStorage.setItem('tmp', JSON.stringify(S.tmp)); S.sel = 'tmp'; }
+  localStorage.setItem('sel', S.sel);
+  restoreLast();
+  refresh();
 }
 function rainGrid(l) {
   const pts = [], h = (RM_N - 1) / 2, dLat = RM_STEP / 111, dLon = RM_STEP / (111 * Math.cos(l.lat * Math.PI / 180));
@@ -1316,6 +1349,15 @@ document.querySelector('.tabbar').addEventListener('click', e => {
 $('#loc-chips').addEventListener('click', e => {
   const b = e.target.closest('.chip');
   if (!b) return;
+  if (b.dataset.save) {
+    const c = { ...S.tmp, id: 'c' + Date.now().toString(36) };
+    S.cities.push(c); saveCities();
+    const wasSel = S.sel === 'tmp';
+    S.tmp = null; localStorage.removeItem('tmp');
+    if (wasSel) { S.sel = c.id; localStorage.setItem('sel', S.sel); }
+    renderChips();
+    return;
+  }
   S.sel = b.dataset.id;
   localStorage.setItem('sel', S.sel);
   if (S.sel === 'gps') locate();
