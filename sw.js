@@ -1,6 +1,6 @@
 // Service worker : coquille de l'appli en cache, données météo réseau d'abord (repli sur le cache hors ligne)
-const VERSION = 'meteo-v16';
-const SHELL = ['./', 'index.html', 'style.css?v=16', 'app.js?v=16', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
+const VERSION = 'meteo-v17';
+const SHELL = ['./', 'index.html', 'style.css?v=17', 'app.js?v=17', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 const API = /open-meteo\.com|api\.met\.no|bigdatacloud|atmo-france\.org|geo\.api\.gouv\.fr|atmosud\.org/;
 const LIBS = /unpkg\.com/;
 
@@ -14,7 +14,7 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (API.test(url.hostname + url.pathname) || url.pathname.endsWith('/bulletins.json')) {
+  if (API.test(url.hostname + url.pathname) || /\/(bulletins|neige)\.json$/.test(url.pathname)) {
     // réseau d'abord
     e.respondWith(fetch(req).then(r => {
       if (r.ok) { const cp = r.clone(); caches.open(VERSION + '-data').then(c => c.put(req, cp)); }

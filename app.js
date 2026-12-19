@@ -1308,7 +1308,181 @@ async function refreshAllergies(l, force) {
   } finally { $('#refresh').classList.remove('spin'); }
 }
 
-const APP_VERSION = 16;
+// ---------- Neige : stations de ski ----------
+const NEIGE_URL = 'neige.json'; // publié par le relais (relais/neige.py)
+const NEIGE_TTL = 30 * 60 * 1000;
+const NREG = { 'alpes-nord': 'Alpes du Nord', 'alpes-sud': 'Alpes du Sud', pyrenees: 'Pyrénées' };
+const RISK = ['', ['Faible', '#c8e64b'], ['Limité', '#ffe14d'], ['Marqué', '#ff9f43'], ['Fort', '#ff4d4d'], ['Très fort', '#b5174a']];
+S.nreg = localStorage.getItem('nreg') || 'alpes-nord';
+S.neige = null; S.nfc = {};
+
+async function loadNeige(force) {
+  if (!force && S.neige && Date.now() - S.neige.ts < NEIGE_TTL) return S.neige.data;
+  const data = await getJSON(NEIGE_URL + '?t=' + Math.floor(Date.now() / NEIGE_TTL));
+  S.neige = { ts: Date.now(), data };
+  return data;
+}
+// Prévisions à l'altitude du haut des pistes : rafales en journée (8 h-17 h), neige, températures
+async function loadNeigeFc(reg, list, force) {
+  const c = S.nfc[reg];
+  if (!force && c && Date.now() - c.ts < NEIGE_TTL) return c.data;
+  const st = list.filter(s => ok(s.lat) && ok(s.lon));
+  const u = 'https://api.open-meteo.com/v1/forecast?latitude=' + st.map(s => s.lat.toFixed(3)).join(',') +
+    '&longitude=' + st.map(s => s.lon.toFixed(3)).join(',') + '&elevation=' + st.map(s => s.top || s.base || 2000).join(',') +
+    '&hourly=wind_gusts_10m,snowfall&daily=weather_code,temperature_2m_max,temperature_2m_min,snowfall_sum,wind_gusts_10m_max' +
+    '&timezone=Europe%2FParis&forecast_days=4';
+  let r = await getJSON(u, 15000);
+  if (!Array.isArray(r)) r = [r];
+  const data = {};
+  st.forEach((s, i) => {
+    const o = r[i]; if (!o?.daily) return;
+    const days = o.daily.time.map((key, d) => {
+      let gust = null;
+      o.hourly.time.forEach((t, h) => {
+        if (t.slice(0, 10) !== key) return;
+        const hr = +t.slice(11, 13);
+        if (hr >= 8 && hr <= 17 && ok(o.hourly.wind_gusts_10m[h])) gust = Math.max(gust ?? 0, o.hourly.wind_gusts_10m[h]);
+      });
+      return { key, kind: wmoKind(o.daily.weather_code[d]), tmax: o.daily.temperature_2m_max[d], tmin: o.daily.temperature_2m_min[d],
+        snow: o.daily.snowfall_sum[d], gust: gust ?? o.daily.wind_gusts_10m_max[d] };
+    });
+    data[s.id] = days;
+  });
+  S.nfc[reg] = { ts: Date.now(), data };
+  return data;
+}
+// Hauteur de neige du bulletin Météo-France à une altitude donnée (moyenne nord / sud, interpolée)
+function braAt(m, alt) {
+  const L = m?.levels; if (!L?.length || !ok(alt)) return null;
+  const v = L.map(([a, n, s]) => [a, (n + s) / 2]);
+  if (alt <= v[0][0]) return alt < v[0][0] - 300 ? 0 : v[0][1];
+  for (let i = 1; i < v.length; i++) if (alt <= v[i][0]) {
+    const [a0, h0] = v[i - 1], [a1, h1] = v[i];
+    return h0 + (h1 - h0) * (alt - a0) / (a1 - a0);
+  }
+  return v[v.length - 1][1];
+}
+function openState(s) {
+  const lo = s.lifts?.[0];
+  if (lo > 0 || s.flag === 1) return ['Ouverte', 'ok'];
+  if (s.flag == null && lo == null) {
+    const today = new Date().toISOString().slice(0, 10);
+    if (s.open && today < s.open) return ['Ouverture le ' + new Date(s.open + 'T12:00:00Z').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }), 'wait'];
+    return ['État inconnu', 'off'];
+  }
+  const today = new Date().toISOString().slice(0, 10);
+  if (s.open && today < s.open) return ['Ouverture le ' + new Date(s.open + 'T12:00:00Z').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }), 'wait'];
+  if (s.close && today > s.close) return ['Saison terminée', 'off'];
+  return ['Fermée', 'off'];
+}
+// Prévision d'ouverture des remontées pour un jour
+function liftOutlook(s, d) {
+  if (s.open && d.key < s.open) return { c: 'off', t: 'pas encore ouverte' };
+  if (s.close && d.key > s.close) return { c: 'off', t: 'saison terminée' };
+  const g = d.gust ?? 0, sn = d.snow ?? 0;
+  if (g >= 90) return { c: 'bad', t: `fermetures probables en altitude (rafales ${r0(g)} km/h)` };
+  if (g >= 65) return { c: 'mid', t: `remontées d'altitude perturbées possibles (rafales ${r0(g)} km/h)` };
+  if (sn >= 30) return { c: 'mid', t: `fortes chutes (${r0(sn)} cm) : ouvertures retardées possibles` };
+  return { c: 'ok', t: sn >= 5 ? `ouverture normale, ${r0(sn)} cm de neige fraîche` : 'ouverture normale attendue' };
+}
+const cm = v => ok(v) ? Math.round(v) + ' cm' : '–';
+const alt = v => ok(v) ? v.toLocaleString('fr-FR') + ' m' : '';
+
+function massifHTML(m) {
+  if (!m) return '';
+  const rk = RISK[+m.risk?.max] || null;
+  const lv = (m.levels || []).map(([a, n, s]) => `<div class="nlv"><span>${alt(a)}</span><b>${n}</b><b>${s}</b></div>`).join('');
+  const today = new Date().toISOString().slice(0, 10);
+  const fr = (m.fresh || []).filter(f => f[0] >= today && (f[1] !== '' || f[2] !== '')).slice(0, 3)
+    .map(f => `${dayName(f[0], Math.round((new Date(f[0]) - new Date(today)) / 864e5))} : ${f[1] === f[2] ? f[1] : f[1] + '-' + f[2]} cm`).join(' · ');
+  return `<div class="card nmassif">
+    <div class="nm-h"><span class="small">Bulletin Météo-France</span>${rk ? `<span class="nrisk" style="background:${rk[1]}">Avalanche ${m.risk.max}/5 · ${rk[0]}</span>` : ''}</div>
+    <div class="nlvs"><div class="nlv h"><span>Altitude</span><b>Nord</b><b>Sud</b></div>${lv}</div>
+    <div class="small">Neige au sol (cm) le ${new Date(m.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })} · skiable dès ${alt(+m.limN)} au nord, ${alt(+m.limS)} au sud${fr ? `<br>Neige fraîche prévue vers ${alt(+m.freshAlt)} : ${fr}` : ''}</div>
+    ${m.quality ? `<details class="srcdet"><summary>Qualité de la neige (Météo-France)</summary><p class="small" style="white-space:pre-line">${esc(m.quality)}</p></details>` : ''}
+  </div>`;
+}
+// Un relevé de station de plus de 5 jours (souvent celui de la saison passée) n'est pas affiché
+const freshSt = s => s.updated && Date.now() - new Date(s.updated) < 5 * 864e5;
+function stationHTML(s0, m, fc) {
+  const recent = freshSt(s0);
+  const s = recent ? s0 : { ...s0, snow: null, lifts: s0.lifts ? [null, s0.lifts[1]] : null, runs: s0.runs ? [null, s0.runs[1]] : null, flag: null };
+  const [st, sc] = openState(s);
+  const eb = braAt(m, s.base), et = braAt(m, s.top);
+  const sb = ok(s.snow?.base) ? cm(s.snow.base) : ok(eb) ? '≈ ' + cm(eb) : '–';
+  const stp = ok(s.snow?.summit) ? cm(s.snow.summit) : ok(et) ? '≈ ' + cm(et) : '–';
+  const [lo, lt] = s.lifts || [];
+  const pct = ok(lo) && lt ? Math.round(100 * lo / lt) : null;
+  const n24 = s.snow?.last24, n72 = s.snow?.last72;
+  const fresh = n72 > 0 ? `<span class="nfresh">❄ +${n24 > 0 ? n24 + ' cm en 24 h' : n72 + ' cm en 3 j'}</span>` : '';
+  const days = (fc || []).map((d, i) => {
+    const o = liftOutlook(s, d);
+    return `<div class="nday ${o.c}" title="${esc(o.t)}"><span>${dayName(d.key, i)}</span>${icon(d.kind, true, 'ico sm')}<i></i><em>${ok(d.snow) && d.snow >= 1 ? r0(d.snow) + ' cm' : deg(d.tmax)}</em><em>${r0(d.gust)} km/h</em></div>`;
+  }).join('');
+  const notes = (fc || []).map((d, i) => [i, liftOutlook(s, d)]).filter(([, o]) => o.c === 'bad' || o.c === 'mid');
+  const upd = s.updated ? new Date(s.updated) : null;
+  return `<div class="card nst">
+    <div class="nst-h"><div><b>${esc(s.name)}</b><div class="small">${alt(s.base)} – ${alt(s.top)}</div></div><span class="nstate ${sc}">${st}</span></div>
+    <div class="nsnow"><div><span>Bas des pistes</span><b>${sb}</b></div><div><span>Haut des pistes</span><b>${stp}</b></div>${fresh}</div>
+    ${lt ? `<div class="nlift"><span>Remontées ${ok(lo) ? lo : '?'} / ${lt}</span><div class="nbar"><i style="width:${pct ?? 0}%"></i></div>${s.runs?.[1] ? `<span class="small">pistes ${s.runs[0] ?? '?'} / ${s.runs[1]}</span>` : ''}</div>` : ''}
+    ${days ? `<div class="ndays">${days}</div>` : ''}
+    ${notes.length ? `<div class="small nwarn">${notes.map(([i, o]) => `<b>${dayName(fc[i].key, i)}</b> : ${esc(o.t)}`).join('<br>')}</div>` : ''}
+    <div class="small nupd">${upd && !recent ? 'Pas de relevé récent de la station (dernier : ' + upd.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }) + ')' : upd ? 'Relevé station du ' + upd.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) + ' à ' + upd.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : 'Pas de relevé de la station'}${!ok(s.snow?.base) && ok(eb) ? ' · ≈ : estimation d\'après le bulletin Météo-France' : ''}</div>
+  </div>`;
+}
+function renderNeige() {
+  const el = $('#tab-neige');
+  const seg = `<div class="nseg">${Object.entries(NREG).map(([k, v]) => `<button data-nreg="${k}" class="${k === S.nreg ? 'active' : ''}">${v}</button>`).join('')}</div>`;
+  const N = S.neige?.data;
+  if (!N) { el.innerHTML = seg + '<div class="skeleton"></div>'; return; }
+  const list = N.regions?.[S.nreg] || [];
+  const fc = S.nfc[S.nreg]?.data || {};
+  const groups = [];
+  for (const s of list) {
+    let g = groups.find(g => g.m === s.massif);
+    if (!g) groups.push(g = { m: s.massif, st: [] });
+    g.st.push(s);
+  }
+  let html = seg;
+  for (const g of groups) {
+    const m = N.massifs?.[String(g.m)];
+    html += `<h2>${esc(m?.name || 'Massif ' + g.m)}</h2>` + massifHTML(m) + g.st.map(s => stationHTML(s, m, fc[s.id])).join('');
+  }
+  html += `<div class="card small nlegend"><b>Prévision d'ouverture des remontées</b> (pastille sous chaque jour) :
+    <span class="nk ok"></span> normale · <span class="nk mid"></span> perturbations possibles (rafales ≥ 65 km/h ou plus de 30 cm de neige) · <span class="nk bad"></span> fermetures probables en altitude (rafales ≥ 90 km/h) · <span class="nk off"></span> hors saison.
+    Sous chaque jour : neige prévue (ou température maxi) et rafales en journée, au sommet du domaine.</div>
+  <p class="note">Hauteurs de neige en station, remontées ouvertes et dates de saison : <a href="https://www.skiinfo.fr" target="_blank" rel="noopener">Skiinfo</a>, déclarées par les stations. Enneigement par altitude, neige fraîche et risque d'avalanche : bulletins neige et avalanches de <a href="https://meteofrance.com/meteo-montagne" target="_blank" rel="noopener">Météo-France</a>. Prévisions au sommet : Open-Meteo. La prévision d'ouverture est une estimation d'après le vent et la neige annoncés, pas une annonce des stations. Données relevées toutes les 3 heures en journée.</p>
+  <p class="note app-ver">Météo croisée · version ${APP_VERSION}</p>`;
+  el.innerHTML = html;
+}
+async function refreshNeige(force) {
+  $('#loc-title').textContent = 'Neige · ' + NREG[S.nreg];
+  renderNeige();
+  $('#refresh').classList.add('spin');
+  setStatus('Chargement de l\'enneigement…');
+  try {
+    const N = await loadNeige(force);
+    if (S.tab !== 'neige') return;
+    renderNeige();
+    const reg = S.nreg;
+    try { await loadNeigeFc(reg, N.regions?.[reg] || [], force); } catch (e) { /* prévisions facultatives */ }
+    if (S.tab !== 'neige' || S.nreg !== reg) return;
+    renderNeige();
+    const u = new Date(N.updated);
+    setStatus(`Stations relevées le ${u.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })} à ${u.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`);
+  } catch (e) {
+    setStatus('Impossible de charger l\'enneigement (' + e.message + ')', true);
+  } finally { $('#refresh').classList.remove('spin'); }
+}
+$('#tab-neige').addEventListener('click', e => {
+  const b = e.target.closest('button[data-nreg]');
+  if (!b) return;
+  S.nreg = b.dataset.nreg; localStorage.setItem('nreg', S.nreg);
+  window.scrollTo(0, 0);
+  refreshNeige();
+});
+
+const APP_VERSION = 17;
 // ---------- Rendu : Villes ----------
 let searchTimer = null;
 function renderVilles() {
@@ -1356,6 +1530,7 @@ async function searchCity(q) {
 // ---------- Orchestration ----------
 async function refresh(force = false) {
   renderChips();
+  if (S.tab === 'neige') return refreshNeige(force);
   const l = curLoc();
   if (S.tab === 'villes') { renderVilles(); if (force) S.cities.forEach(c => loadData(c, true).then(() => S.tab === 'villes' && renderVilles()).catch(() => {})); }
   if (!l) {
@@ -1434,6 +1609,7 @@ document.querySelector('.tabbar').addEventListener('click', e => {
   S.tab = b.dataset.tab;
   document.querySelectorAll('.tabbar button').forEach(x => x.classList.toggle('active', x === b));
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.id === 'tab-' + S.tab));
+  document.body.classList.toggle('t-neige', S.tab === 'neige');
   window.scrollTo(0, 0);
   refresh();
 });

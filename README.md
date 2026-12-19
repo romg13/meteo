@@ -10,6 +10,9 @@ NOAA GFS, UK Met Office, MET Norway) et en tire une moyenne avec un indice de fi
 - **Mer** (lieux côtiers) : avis de sortie en mer heure par heure et sur 7 jours (drapeaux vert
   à rouge), vagues, houle, température de l'eau et bulletin côte officiel de Météo-France.
 - **Allergies** : indice pollen officiel (Atmo France), cyprès (AtmoSud), estimation du platane.
+- **Neige** : principales stations des Alpes du Nord, Alpes du Sud et Pyrénées : neige en bas et en haut des pistes,
+  remontées ouvertes, dates de saison (Skiinfo), enneigement et risque d'avalanche par massif (Météo-France),
+  prévision d'ouverture des remontées sur 4 jours d'après le vent et la neige au sommet (Open-Meteo).
 - **Villes** : vos lieux favoris.
 
 ## Mise en ligne sur GitHub Pages
@@ -28,6 +31,11 @@ NOAA GFS, UK Met Office, MET Norway) et en tire une moyenne avec un indice de fi
 
 L'appli est alors disponible à `https://<votre-compte>.github.io/meteo-croisee/`.
 Ouvrez-la sur votre téléphone puis « Ajouter à l'écran d'accueil ».
+
+## Relais neige
+
+`relais/neige.py` (tâche **Neige stations**, toutes les 3 h en journée) relève les pages Skiinfo des stations
+et les bulletins neige et avalanches de Météo-France, puis publie `neige.json`. La liste des stations est en tête du script.
 
 ## Relais des bulletins marine
 

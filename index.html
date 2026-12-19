@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <link rel="stylesheet" href="style.css?v=16">
+  <link rel="stylesheet" href="style.css?v=17">
 </head>
 <body>
   <header class="top">
@@ -30,6 +30,7 @@
     <section id="tab-pluie" class="tab" aria-label="Pluie dans l'heure"></section>
     <section id="tab-mer" class="tab" aria-label="Mer"></section>
     <section id="tab-allergies" class="tab" aria-label="Allergies"></section>
+    <section id="tab-neige" class="tab" aria-label="Neige"></section>
     <section id="tab-villes" class="tab" aria-label="Villes"></section>
   </main>
 
@@ -50,12 +51,16 @@
       <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 22c-.55 0-1-.45-1-1v-5.1A5 5 0 0 1 7 11V9.9A3.5 3.5 0 0 1 8.5 3a3.5 3.5 0 0 1 3.5 2.05A3.5 3.5 0 0 1 15.5 3 3.5 3.5 0 0 1 17 9.9V11a5 5 0 0 1-4 4.9V21c0 .55-.45 1-1 1zm0-14a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg>
       <span>Allergies</span>
     </button>
+    <button data-tab="neige">
+      <svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7M9 3.5l3 2.5 3-2.5M9 20.5l3-2.5 3 2.5M3.6 10.5l3.4-.7-1.1-3.3M20.4 13.5l-3.4.7 1.1 3.3M5.9 17.5l1.1-3.3-3.4-.7M18.1 6.5l-1.1 3.3 3.4.7"/></svg>
+      <span>Neige</span>
+    </button>
     <button data-tab="villes">
       <svg viewBox="0 0 24 24"><path fill="currentColor" d="M15 11V5l-3-3-3 3v2H3v14h18V11h-6zm-8 8H5v-2h2v2zm0-4H5v-2h2v2zm0-4H5V9h2v2zm6 8h-2v-2h2v2zm0-4h-2v-2h2v2zm0-4h-2V9h2v2zm0-4h-2V5h2v2zm6 12h-2v-2h2v2zm0-4h-2v-2h2v2z"/></svg>
       <span>Villes</span>
     </button>
   </nav>
 
-  <script src="app.js?v=16"></script>
+  <script src="app.js?v=17"></script>
 </body>
 </html>
