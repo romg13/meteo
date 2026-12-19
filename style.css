@@ -242,3 +242,5 @@ h3.sub { font-size: 13px; color: var(--mut); font-weight: 600; margin: 16px 0 6p
 .wk-v { font-size: 10.5px; color: var(--txt, #e8eefc); white-space: nowrap; }
 .wk-r { font-size: 9px; color: var(--mut); }
 @media (max-width: 520px) { .week { grid-template-columns: repeat(4, 1fr); } }
+.coast { font-size: 14px; }
+.rainimg { image-rendering: auto; }

@@ -770,6 +770,16 @@ function renderPrev(d) {
 }
 
 // ---------- Rendu : Mer ----------
+S.coast = {};
+/* Ville côtière la plus proche : on avance du point de mer des modèles vers le lieu choisi
+   et on garde la première commune rencontrée (geo.api.gouv.fr, France uniquement). */
+async function coastTown(l, at, km) {
+  const n = Math.min(14, Math.ceil(km / 1.5));
+  const pts = [...Array(n + 1)].map((_, i) => { const f = (i + 1) / (n + 1); return [at.lat + (l.lat - at.lat) * f, at.lon + (l.lon - at.lon) * f]; });
+  const res = await Promise.all(pts.map(([la, lo]) => getJSON(`https://geo.api.gouv.fr/communes?lat=${la.toFixed(4)}&lon=${lo.toFixed(4)}&fields=nom&format=json`).catch(() => [])));
+  const hit = res.find(r => r.length);
+  return hit ? hit[0].nom : null;
+}
 function renderMer(d) {
   const el = $('#tab-mer');
   if (!d) { el.innerHTML = '<div class="skeleton"></div><div class="skeleton"></div>'; return; }
@@ -781,7 +791,13 @@ function renderMer(d) {
   let far = '';
   if (l && at) {
     const R = Math.PI / 180, km = 6371 * Math.acos(Math.min(1, Math.sin(l.lat * R) * Math.sin(at.lat * R) + Math.cos(l.lat * R) * Math.cos(at.lat * R) * Math.cos((l.lon - at.lon) * R)));
-    if (km > 8) far = `<div class="card small">📍 Données marines calculées au point de mer le plus proche des modèles, à ${Math.round(km)} km${dirName ? ' vers le ' + dirName((Math.atan2(Math.sin((at.lon - l.lon) * R) * Math.cos(at.lat * R), Math.cos(l.lat * R) * Math.sin(at.lat * R) - Math.sin(l.lat * R) * Math.cos(at.lat * R) * Math.cos((at.lon - l.lon) * R)) / R + 360) % 360) : ''}.</div>`;
+    if (km > 8) {
+      const ck = at.lat.toFixed(3) + ',' + at.lon.toFixed(3) + '>' + keyOf(l);
+      const town = S.coast[ck];
+      if (town === undefined) coastTown(l, at, km).then(t => { S.coast[ck] = t; if (S.tab === 'mer' && keyOf(curLoc()) === keyOf(l)) renderMer(d); });
+      const same = town && l.name && town.toLowerCase() === l.name.toLowerCase();
+      if (!same && !(town === null && km < 20)) far = `<div class="card coast">📍 ${town ? `Lieu choisi pour la mer : <b>${esc(town)}</b>, la côte la plus proche de ${esc(l.name || 'votre position')}` : town === null ? 'Données marines du point de mer le plus proche des modèles' : 'Recherche de la ville côtière la plus proche…'} <span class="small">(point de calcul à ${Math.round(km)} km)</span></div>`;
+    }
   }
   el.innerHTML = far + marineHTML(d, curLoc()) + `<p class="note">Vagues : Météo-France, ECMWF, NOAA et DWD ; température de l'eau : Météo-France, via <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo Marine</a>. Bulletin côtier et avis de grand frais : <a href="https://meteofrance.com" target="_blank" rel="noopener">Météo-France</a>.</p>`;
 }
@@ -791,14 +807,14 @@ function renderPluie(nw, d) {
   const el = $('#tab-pluie');
   if (!$('#pluie-data', el)) {
     el.innerHTML = `<div id="pluie-data"><div class="skeleton"></div></div>
-      <h2>Radar des 2 dernières heures</h2>
+      <h2>Pluie prévue dans l'heure</h2>
       <div class="card"><div id="radar"></div>
         <div class="radar-ctl"><button class="btn sec" id="radar-play">⏸</button><input type="range" id="radar-slider" min="0" max="0" value="0"><span id="radar-time" class="small">–</span></div>
         <div class="scale"><i style="background:#9cc9ff"></i><i style="background:#4aa8ff"></i><i style="background:#2563eb"></i><i style="background:#7c3aed"></i><i style="background:#d946ef"></i></div>
         <div class="small" style="display:flex;justify-content:space-between"><span>faible</span><span>forte</span></div>
-        <p class="note">Observez le déplacement des précipitations sur les dernières images pour anticiper leur arrivée. Radar : <a href="https://www.rainviewer.com" target="_blank" rel="noopener">RainViewer</a>.</p>
+        <p class="note">Carte calculée, pas une image radar : pluie prévue tous les quarts d'heure sur 121 points dans un rayon de 30 km (cadre en pointillés), par le modèle le plus précis disponible ici (AROME haute résolution en France, ICON-D2 en Europe centrale). Données <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a>.</p>
       </div>`;
-    initRadar();
+    initRainMap();
   }
   const box = $('#pluie-data', el);
   if (!nw) { box.innerHTML = '<div class="skeleton"></div>'; return; }
@@ -843,11 +859,13 @@ function renderPluie(nw, d) {
   grid += '</div>';
   box.innerHTML = `<div class="card"><p class="rain-sum">${sum}</p><p class="small" style="margin:0 0 14px">${esc(sub)}</p>${grid}
     <p class="note" style="margin:12px 0 0">Chaque case = 15 min. La ligne Moyenne indique combien de modèles prévoient de la pluie. ★ = modèle haute résolution natif au quart d'heure (France / Europe centrale), les autres sont interpolés.</p></div>`;
-  radarCenter();
+  updateRainMap();
 }
 
-// Radar (Leaflet + RainViewer)
-const R = { map: null, marker: null, frames: [], layers: [], idx: 0, timer: null, playing: true };
+// Carte de pluie prévue (Leaflet + grille de points Open-Meteo au quart d'heure)
+const RM = { map: null, marker: null, box: null, overlay: null, frames: [], idx: 0, timer: null, playing: true, key: null, force: false };
+const RM_N = 11, RM_STEP = 6; // 11 × 11 points espacés de 6 km
+S.rainmap = {};
 function loadLeaflet() {
   if (window.L) return Promise.resolve();
   return new Promise((res, rej) => {
@@ -860,51 +878,84 @@ function loadLeaflet() {
     document.head.appendChild(s);
   });
 }
-async function initRadar() {
+async function initRainMap() {
   try {
     await loadLeaflet();
     const l = curLoc() || { lat: 46.6, lon: 2.4 };
-    R.map = L.map('radar', { zoomControl: true, attributionControl: true }).setView([l.lat, l.lon], 7);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 12, className: 'basemap', attribution: '© OpenStreetMap',
-    }).addTo(R.map);
-    R.marker = L.circleMarker([l.lat, l.lon], { radius: 7, color: '#fff', weight: 2, fillColor: '#5aa2ff', fillOpacity: 1 }).addTo(R.map);
-    $('#radar-play').onclick = () => { R.playing = !R.playing; $('#radar-play').textContent = R.playing ? '⏸' : '▶'; };
-    $('#radar-slider').oninput = e => { R.playing = false; $('#radar-play').textContent = '▶'; showFrame(+e.target.value); };
-    await refreshRadar();
-    R.timer = setInterval(() => { if (R.playing && R.frames.length && S.tab === 'pluie') showFrame((R.idx + 1) % R.frames.length); }, 700);
+    RM.map = L.map('radar', { zoomControl: true, attributionControl: true }).setView([l.lat, l.lon], 9);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 13, className: 'basemap', attribution: '© OpenStreetMap' }).addTo(RM.map);
+    RM.marker = L.circleMarker([l.lat, l.lon], { radius: 7, color: '#fff', weight: 2, fillColor: '#5aa2ff', fillOpacity: 1, pane: 'markerPane' }).addTo(RM.map);
+    $('#radar-play').onclick = () => { RM.playing = !RM.playing; $('#radar-play').textContent = RM.playing ? '⏸' : '▶'; };
+    $('#radar-slider').oninput = e => { RM.playing = false; $('#radar-play').textContent = '▶'; showRainFrame(+e.target.value); };
+    RM.timer = setInterval(() => { if (RM.playing && RM.frames.length > 1 && S.tab === 'pluie') showRainFrame((RM.idx + 1) % RM.frames.length); }, 1100);
+    updateRainMap();
   } catch (e) {
-    const r = $('#radar'); if (r) r.innerHTML = '<p class="empty">Radar indisponible (hors ligne ?)</p>';
+    const r = $('#radar'); if (r) r.innerHTML = '<p class="empty">Carte indisponible (hors ligne ?)</p>';
   }
 }
-async function refreshRadar() {
-  if (!R.map) return;
-  const j = await getJSON('https://api.rainviewer.com/public/weather-maps.json');
-  R.layers.forEach(ly => R.map.removeLayer(ly));
-  R.frames = j.radar.past.concat(j.radar.nowcast || []);
-  R.layers = R.frames.map(f => L.tileLayer(`${j.host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`, {
-    opacity: 0, maxNativeZoom: 7, maxZoom: 12, zIndex: 5, attribution: 'RainViewer',
-  }).addTo(R.map));
-  const sl = $('#radar-slider');
-  sl.max = R.frames.length - 1;
-  showFrame(R.frames.length - 1);
+function rainGrid(l) {
+  const pts = [], h = (RM_N - 1) / 2, dLat = RM_STEP / 111, dLon = RM_STEP / (111 * Math.cos(l.lat * Math.PI / 180));
+  for (let i = 0; i < RM_N; i++) for (let j = 0; j < RM_N; j++) pts.push([l.lat + (h - i) * dLat, l.lon + (j - h) * dLon]);
+  return { pts, dLat, dLon, h };
 }
-function showFrame(i) {
-  if (!R.layers.length) return;
-  R.layers[R.idx]?.setOpacity(0);
-  R.idx = i;
-  R.layers[i].setOpacity(0.75);
-  $('#radar-slider').value = i;
-  const t = new Date(R.frames[i].time * 1000);
-  const ago = Math.round((Date.now() / 1000 - R.frames[i].time) / 60);
-  $('#radar-time').textContent = t.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) + (ago > 0 ? ` (−${ago} min)` : '');
+async function loadRainMap(l, force) {
+  const k = keyOf(l), c = S.rainmap[k];
+  if (!force && c && Date.now() - c.ts < NOW_TTL) return c;
+  const g = rainGrid(l);
+  const j = await getJSON(`https://api.open-meteo.com/v1/forecast?latitude=${g.pts.map(p => p[0].toFixed(3)).join(',')}&longitude=${g.pts.map(p => p[1].toFixed(3)).join(',')}` +
+    `&minutely_15=precipitation&forecast_minutely_15=7&timeformat=unixtime&timezone=auto`);
+  const arr = Array.isArray(j) ? j : [j];
+  const T = arr[0].minutely_15.time, now = Date.now() / 1000;
+  const first = Math.max(0, T.findIndex(t => t + 900 > now));
+  const idx = [0, 1, 2, 3, 4].map(n => first + n).filter(i => i < T.length);
+  const res = { ts: Date.now(), g, off: arr[0].utc_offset_seconds, frames: idx.map(i => ({ t: T[i], v: arr.map(p => p.minutely_15.precipitation[i]) })) };
+  S.rainmap[k] = res;
+  return res;
 }
-function radarCenter() {
+function frameURL(f) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = RM_N;
+  const ctx = cv.getContext('2d');
+  f.v.forEach((v, n) => {
+    const mmh = (v ?? 0) * 4;
+    if (mmh < 0.1) return;
+    ctx.globalAlpha = Math.min(0.9, 0.45 + mmh / 10);
+    ctx.fillStyle = rainColor(mmh);
+    ctx.fillRect(n % RM_N, Math.floor(n / RM_N), 1, 1);
+  });
+  return cv.toDataURL();
+}
+async function updateRainMap() {
   const l = curLoc();
-  if (!R.map || !l) return;
-  R.map.invalidateSize();
-  R.marker.setLatLng([l.lat, l.lon]);
-  if (!R.map.getBounds().pad(-0.2).contains([l.lat, l.lon])) R.map.setView([l.lat, l.lon], Math.max(R.map.getZoom(), 7));
+  if (!RM.map || !l) return;
+  RM.map.invalidateSize();
+  RM.marker.setLatLng([l.lat, l.lon]);
+  const k = keyOf(l), force = RM.force; RM.force = false;
+  if (RM.key !== k) RM.map.setView([l.lat, l.lon], 9);
+  try {
+    const r = await loadRainMap(l, force);
+    if (keyOf(curLoc()) !== k) return;
+    const { g } = r, hb = g.h + 0.5;
+    const bounds = [[l.lat - hb * g.dLat, l.lon - hb * g.dLon], [l.lat + hb * g.dLat, l.lon + hb * g.dLon]];
+    if (RM.box) RM.map.removeLayer(RM.box);
+    RM.box = L.rectangle(bounds, { color: '#94a3c4', weight: 1, dashArray: '4 4', fill: false, interactive: false }).addTo(RM.map);
+    RM.frames = r.frames.map(f => ({ t: f.t, url: frameURL(f), off: r.off, wet: f.v.filter(v => (v ?? 0) * 4 >= 0.1).length }));
+    if (RM.overlay) RM.map.removeLayer(RM.overlay);
+    RM.overlay = L.imageOverlay(RM.frames[0]?.url || '', bounds, { opacity: 0.85, className: 'rainimg', interactive: false }).addTo(RM.map);
+    RM.key = k;
+    $('#radar-slider').max = RM.frames.length - 1;
+    showRainFrame(Math.min(RM.idx, RM.frames.length - 1));
+  } catch (e) {
+    $('#radar-time').textContent = 'carte indisponible';
+  }
+}
+function showRainFrame(i) {
+  const f = RM.frames[i];
+  if (!f || !RM.overlay) return;
+  RM.idx = i;
+  RM.overlay.setUrl(f.url);
+  $('#radar-slider').value = i;
+  const mins = Math.max(0, Math.round((f.t - Date.now() / 1000) / 60));
+  $('#radar-time').textContent = (i === 0 ? 'Maintenant' : `${hm(f.t, f.off)} (+${Math.round(mins / 5) * 5} min)`) + (f.wet ? '' : ' · pas de pluie');
 }
 
 // ---------- Rendu : Vent ----------
@@ -1201,7 +1252,7 @@ async function refresh(force = false) {
   setStatus('Chargement des sources…');
   try {
     const jobs = [loadData(l, force)];
-    if (S.tab === 'pluie') jobs.push(loadNow(l, force), force && R.map ? refreshRadar().catch(() => {}) : null);
+    if (S.tab === 'pluie') { jobs.push(loadNow(l, force)); if (force) RM.force = true; }
     const [d, nw] = await Promise.all(jobs);
     if (keyOf(curLoc()) !== k) return; // l'utilisateur a changé de lieu entre-temps
     statusFor(d);

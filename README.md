@@ -6,7 +6,7 @@ NOAA GFS, UK Met Office, MET Norway) et en tire une moyenne avec un indice de fi
 **Adresse : https://romg13.github.io/meteo/**
 
 - **Prévisions** : maintenant, 24 h et 7 jours, avec pluie et vent ; le détail par source est replié.
-- **Pluie 1 h** : grille au quart d'heure par modèle et radar animé (RainViewer).
+- **Pluie 1 h** : grille au quart d'heure par modèle et carte animée de la pluie prévue dans l'heure.
 - **Mer** (lieux côtiers) : avis de sortie en mer heure par heure et sur 7 jours (drapeaux vert
   à rouge), vagues, houle, température de l'eau et bulletin côte officiel de Météo-France.
 - **Allergies** : indice pollen officiel (Atmo France), cyprès (AtmoSud), estimation du platane.
