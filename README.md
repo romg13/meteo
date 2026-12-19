@@ -34,6 +34,12 @@ des 9 zones de métropole, via l'interface interne de meteofrance.com. Ce n'est 
 publique : si elle change, l'appli affiche « texte indisponible » et garde le lien vers la
 page officielle. Le conseil de sortie est indicatif et ne remplace pas le bulletin officiel.
 
+## Mettre à jour l'appli
+
+À chaque modification de `app.js` ou `style.css`, augmentez le numéro de version (`?v=…`)
+dans `index.html` et dans `sw.js` (avec `VERSION`), sinon les navigateurs peuvent garder
+l'ancienne version jusqu'à 10 minutes, ou mélanger l'ancienne et la nouvelle.
+
 ## Test en local
 
 ```bash
