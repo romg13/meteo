@@ -303,3 +303,4 @@ body.t-neige #loc-chips { display: none; }
 .nscore { font-size: 18px; font-weight: 700; border: 2px solid; border-radius: 50%; width: 44px; height: 44px; display: grid; place-items: center; }
 .nb-side .ico.sm { width: 30px; height: 30px; }
 .nst { scroll-margin-top: 120px; }
+.sig { text-align: center; font-size: 12px; letter-spacing: .12em; color: var(--mut); opacity: .75; padding: 14px 0 6px; }

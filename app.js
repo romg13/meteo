@@ -1608,7 +1608,7 @@ $('#tab-neige').addEventListener('click', e => {
   refreshNeige();
 });
 
-const APP_VERSION = 18;
+const APP_VERSION = 19;
 // ---------- Rendu : Villes ----------
 let searchTimer = null;
 function renderVilles() {
